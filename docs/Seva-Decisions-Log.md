@@ -771,6 +771,241 @@ category is worked.*
 
 ---
 
+## Saathi (Errand Runner) — first per-category service (✅ Phases 1–2 DONE · 🔜 Phase 3)
+
+The first service to **wire** an engagement model (not just record it) to a real flow. Full design
+in `/docs/Seva-Saathi-Domain-Design.md`; build in `/docs/Seva-Saathi-Build-Spec.md`.
+
+- **Engagement model = `lead`** (not escrow). Errands are **not** §9(5)-notified. Customer
+  reimburses the runner **directly by UPI** (goods + errand fee); **money never touches Seva**.
+  Seva accrues a **small platform fee from the runner, on the errand fee only, on completion
+  only** — collected by accrue-and-settle at launch. This is the lightest tax posture available
+  and it fits the casual, transactional nature of errands.
+- **Subscription rejected here** (would kill casual supply) — the domestic-help
+  placement/subscription model does NOT transfer. Per-category principle in action.
+- **UPI only — no cash, no escrow** for Saathi (cash is worse here: the runner may have fronted
+  goods money).
+- **Two-track trust:** the 1–5 trust score *measures* (feeds the existing Step-7 engine with
+  errand-specific inputs — honesty-weighted reviews + completion/receipt/fault ops); a **separate
+  count-based tier system** (New→Bronze→Silver→Gold→Platinum, driven by errand count + a trust
+  floor) *motivates*, giving constant visible progress. Do NOT corrupt the score to make it feel
+  progressive.
+- **Goods-value gate:** `trust tier = how much of the customer's money the runner may handle`
+  (₹300→₹1k→₹3k→₹8k→uncapped). Enforced server-side. **Goods-money-free errands (estimate = 0)
+  are exempt — open to all tiers** (a major supply unlock).
+- **Supply protection:** dispatch waves are a *head start* (~30–60s), not exclusivity; auto-widen
+  if unaccepted; customer opt-out escape valve. Restrict the money, not the work.
+- **Visible by design:** tiers, score, progress-to-next, and dimension breakdown shown to runners;
+  tier badge to customers; a public "How trust works" page. Raw formula weights never exposed.
+- **Reuse, don't rebuild:** Step-7 reputation, Step-6 bidirectional reviews, Step-10 bargaining
+  (for fee counters), Step-11 matching + precise-address-reveal invariant, KYC, disputes. Saathi
+  adds only the errand object, the lead money flow, dispatch waves, and the goods gate.
+- **Architecture rule established here:** *connect the trust (shared, portable —
+  identity/KYC/reputation/disputes), keep the money independent (per-category —
+  model/flow/rated-dimensions/gates).* Trust travels across services; service-specific skill
+  does not.
+- **Excluded at launch:** group/bulk multi-customer errands, cash, escrow-for-errands, in-app
+  navigation/live tracking, runner subscription.
+
+**Grounded against the repo before building (2026-08-22) — three things the spec assumes that are
+not yet true:**
+
+- **Saathi is not one of the 25.** No errand or runner category exists; the nearest, *Delivery
+  Service*, is a courier row with its own undecided model. So step one is **creating** the
+  category, and it lands as the **26th row** on the board — and the first one whose model is
+  decided **before** it ever carries traffic. Every other row inherited escrow as a default nobody
+  chose and is being unwound backwards; Saathi is the first born deliberate. The table above is
+  left at 25 on purpose: it mirrors what `service_categories` actually holds, and a board row for
+  a category that does not exist is the same class of lie this log keeps deleting.
+- **It is created undecided, then set — two acts, deliberately.** `admin_create_category` takes six
+  arguments and none of them is the model, so the category is born `NULL` by construction (the
+  nullable-means-undecided rule above), and `admin_set_category_model(id, 'lead')` is a separate,
+  explicit decision. **Do not "simplify" this by adding a model parameter to the create RPC** — that
+  makes an *overload*, not a replacement, and PostgREST can then no longer resolve the existing
+  6-argument call. That trap has already been paid for twice (`set_provider_service_base`,
+  `search_providers`).
+- **⚠️ `/docs/Seva-Saathi-Domain-Design.md` does not exist in the repo.** Both this entry and the
+  build spec name it as required reading. Until it lands, the bullets above **are** the rationale
+  of record, alongside the build spec — a future session must not read its absence as lost context
+  and go hunting for a document that was never written.
+
+### What shipped (2026-08-23) — Phases 1 and 2
+
+Migrations `20260829120000_seva_saathi_errands.sql`, `20260829130000` (a fix, below) and
+`20260830120000_seva_saathi_dispatch.sql` · `scripts/verify-saathi.mjs` (48/0, DB) ·
+`scripts/ui-check-saathi.mjs` (21/0, real Chrome) · both wired into `verify-all`.
+Routes: `/services/saathi` (post + your errands), `/services/saathi/[id]`, `/services/saathi/runner`.
+
+**The engagement model is now READ, not merely recorded.** `lib/categories.ts` carries
+`engagement_model` and `categoryHref()` forks on it: Saathi's tile goes to the errand flow, every
+other tile still goes to `/providers?category=…` and its escrow checkout. Keyed by **slug**, not by
+model — `lead` is a money posture, not a route, and a second lead category would need its own flow
+built before it could be listed. Browser-asserted in both directions.
+
+**Four decisions that look like options and are not:**
+
+- **A runner IS a `service_providers` row** in the Saathi category (approved), so `errands.runner_id`
+  references `service_providers`, **not** `auth.users` as the build spec's draft SQL had it. That is
+  what "connect the trust" means in the schema: the runner inherits KYC, `trust_tier`,
+  `reputation_score`, the geocoded service base and `is_available`, and an errand review can be an
+  ordinary row in `reviews` — which keys `provider_id` → `service_providers` — and therefore reaches
+  `compute_reputation` without a second reputation system existing. Errand reviews will blend into
+  the runner's public star average: **one person, one number**, per the architecture rule.
+- **🔴 Fee haggling does NOT reuse the `offers` table, and "reuse Step-10 bargaining" is answered by
+  not doing so.** Step 10 is 1:1 and floor-priced — one named provider, a hidden `floor_price` the
+  customer must not infer, bounded rounds, auto-accept thresholds, and a price that locks into
+  escrow on acceptance. An errand is **1:many**: posted, dispatched in waves, several runners may
+  want it at once, with no listing, no floor and no escrow to lock into. `offers` carries
+  `UNIQUE (booking_id, round)`, so two runners bidding on one errand collide on that index. Making
+  it fit means dropping a NOT NULL, reworking that constraint, rewriting the RLS policy, and
+  branching both `expire_stale_offers` and `accept_offer_internal` — **on the table that locks
+  booking prices** — after which none of the original logic is actually shared. That is not reuse,
+  it is changing what `offers` means. An errand counter is a **bid**, so it got a bid table
+  (`errand_fee_offers`, one open bid per runner, customer picks one). Asserted: `offers.booking_id`
+  is still NOT NULL.
+- **The goods-value gate ships WITH `accept_errand`, not later with the tier UI.** Shipping the
+  acceptance path ungated for two phases is how a gate gets forgotten. Phase 3 adds the *visibility*;
+  the rule has been enforced since the first accept.
+- **Precise addresses follow `20260823120000` exactly** — the location columns lose their SELECT
+  grant and read only through `errand_location()`. RLS alone would *nearly* do it here (`runner_id`
+  is NULL until acceptance) but it leaks in the one direction the booking version already closed:
+  after a **cancelled** errand `runner_id` stays set, so the runner would keep the address forever.
+  Verified both ways — revealed on accept, withheld again on cancel, with the pincode still showing.
+
+**The money, and what it must never become.** `settle_errand` writes `errands.platform_fee` and
+nothing else: **no `wallet_transactions`, no `payment_transactions`, no booking** — all three
+asserted as unchanged counts across a full flow. The fee is 5% (`saathi_platform_fee_pct()`) of the
+**errand fee only**, never the goods, and it is stamped onto the row so a historical errand keeps
+the rate it was actually charged. 1% would have been 60 paise on a ₹60 errand, which is not a
+business; the rate is policy and lives in its own function, apart from `platform_fee_pct()`.
+🔴 **The wallet is untouched on purpose** — it is the provider *payout* rail for escrow bookings,
+money flowing OUT of Seva. Pushing an errand fee through it would make Seva look like the
+transacting party in the one category built specifically not to be.
+
+**Dispatch is a head start, never exclusivity.** `open_errands` shows every open errand to every
+eligible runner in range from the moment it is posted; the waves (5 km top-trust immediately →
+15 km at 60s → 40 km at 5 min, then a nudge to the customer at 20 min, then expiry) only decide who
+is *told* first. Reserving errands to a trusted few is how a marketplace starves its own supply: a
+new runner never gets the errand that would have made them a known one. Restricting the **money**
+does the safety job on its own. Asserted in the migration: no wave after the first may be
+`top_only`. `sweep_errand_dispatch()` runs on pg_cron **every minute** — the waves are measured in
+seconds, so an hourly job would make "head start" meaningless.
+
+**An over-limit errand is shown, marked and unacceptable — never hidden.** "Needs Bronze — 5 errands
+away" turns a refusal into a route; hiding it makes the app look empty and teaches nobody what the
+ladder is for. Browser-proven: the card renders with no accept button and with the reason naming the
+tier. `within_my_limit` is the *explanation*; `accept_errand` is the *enforcement*.
+
+### Two bugs found in my own work, and the assertion that nearly hid one
+
+- **🔴 `runner_tier` could not run at all, and the first verification called that a passing gate.**
+  The function `RETURNS TABLE (…, rank int, …)`, which makes `rank` a plpgsql variable, and
+  `runner_tier_levels` has a column called `rank` — so `ORDER BY rank DESC` was ambiguous and every
+  call raised. `errand_within_goods_limit` calls it, so the gate **raised instead of deciding** and
+  `accept_errand` refused everything with a goods estimate. The check recorded that as the gate
+  working: the over-limit errand was rejected, which is the expected outcome, for entirely the wrong
+  reason. **An assertion that treats any error as proof of a rule would report the identical green
+  line if the rule had been deleted.** Fixed in `20260829130000`; the check now requires the refusal
+  to *name the limit*, and separately requires an **at-limit** errand to be **allowed** — one
+  assertion cannot tell "refuses correctly" from "refuses always", so it takes two.
+- **A gate that fails OPEN, caught before it shipped.** `SELECT x, true INTO v_limit, v_found` sets
+  **both** targets to NULL when the query returns no rows, so `IF NOT v_found` evaluated NULL, fell
+  through, and returned `true` for a runner it could not find. `FOUND` instead. Asserted in the
+  migration: an unknown runner with goods must come back **false**.
+- **The `auth.uid()` guard had to move, not weaken.** `runner_tier` carries a *must be signed in*
+  check, which is right for a client function and fatal for a cron job — the dispatcher has no JWT,
+  so every eligibility check raised. The arithmetic moved to `runner_tier_internal()` (granted to
+  nobody); `runner_tier()` is the guarded public wrapper. Asserted: the gate now answers **without**
+  a session, and no client role can execute the internal or the dispatch functions.
+
+### What the browser caught that 48 DB assertions could not
+
+`ui-check-saathi` exists for four properties that are invisible to the database, and each has a
+history in this log: **the fork** (a routing decision made in the browser — the DB is green either
+way), **the address on screen** (swept from `document.documentElement.outerHTML`, not from the field
+it is expected in, so a leak through any attribute or tooltip still fails), **the live reveal**
+(accept in the UI and read the screen *without reloading* — the `/bookings/[id]` optimistic-status
+bug, arriving in a new place), and **no checkout** (a Pay button on an errand page would be the tax
+posture changing by accident).
+
+Two of its own failures were the check's fault, not the app's, and both are the same shape:
+
+- **A card located by matching `innerText` picks up every ancestor and descendant** whose text starts
+  the same way. Picking one of them reported "no accept button" and "no reason given" about a card
+  that renders both. The feed cards now carry `data-errand`, and the probe selects on that.
+- **A fixture that enumerated instead of asking.** It selected every approved provider and searched
+  the result client-side; at 1,085 providers PostgREST returned the first 1,000 and the account under
+  test was not among them, so the script aborted with *"the PROVIDER account is not an approved
+  provider"* about an account that is approved. **Fourth occurrence of the 1,000-row cap in this
+  codebase.** Test the property, never enumerate the population.
+
+### ⚠️ Found on the way, NOT caused by Saathi, NOT fixed here
+
+- **🔴 `verify-category-model` and `ui-check-auth-gate` were wired into `verify-all` and had never
+  reported.** The runner parses `^RESULT: N passed, N failed`; both printed a bare
+  `N passed, N failed`, so both showed as *"did not report"* and **their assertions have never been
+  in any suite total** — 24 DB assertions and 44 browser ones, including every assertion about the
+  site-wide auth gate. Fixed by adding the RESULT line to those two and to `ui-check-controls`
+  (which is not wired in). The DB suite total went 434 → **473** with no new coverage written.
+  *A script that is in the list is not the same as a script that is counted.*
+- **⚠️ `verify-data-fidelity` now fails with a statement timeout, and it is ambient growth.**
+  `reputation_snapshots` holds **427,828 rows / 209 MB**, accumulated 2026-07-23 → 2026-08-22: the
+  nightly recompute writes a row per provider per night over 1,085 providers, plus every review and
+  booking-event trigger. The checker pages the whole provider subset through PostgREST and the scan
+  is now killed by the statement timeout. Saathi's whole flow added **7** of those rows. It is
+  **not weakened to get green** — the honest fix is to read only the latest snapshot per subject
+  (a `DISTINCT ON` RPC), and the bigger question underneath it is whether an unbounded
+  append-per-night audit table needs a retention policy before it becomes a production cost rather
+  than a test one.
+
+**Still to build — Phase 3 (trust, tiers, visibility).** 🔴 The load-bearing piece is that
+`compute_reputation`'s operational term reads `bookings` **only**, so a runner with 50 errands and 0
+bookings scores a constant ops 5 — the exact "a constant term collapses the ranking" disease this
+log already documents from the seeded-reputation pass. Fixing it means `CREATE OR REPLACE` on a
+function `verify-step7`/`step8` assert against on a 2-decimal knife edge, so it must be **provably a
+no-op for any subject with zero errands**, proven with a before/after snapshot of every existing
+score rather than asserted. `recompute_all_reputation` iterates `DISTINCT customer_id FROM bookings`
+and would never recompute an errand-only customer. `verify-data-fidelity` will need extending, not
+exempting, for errand reviews whose `booking_id` is NULL. Also unbuilt: the errand review dimensions
+(honesty 0.40 / care 0.25 / speed 0.20 / communication 0.15), the runner dashboard, and the public
+"How trust works" page.
+
+---
+
+## Pending build roadmap — Steps 12–15 + future services (🔜 not yet built)
+
+Recorded so nothing is lost. Core Steps 1–11 are done; these remain from the original playbook,
+plus the service pivot.
+
+**Original playbook, remaining:**
+
+- **Step 12 — Reputation refinements.** Deeper than the Step-7 engine: tune constants against real
+  data, richer operational signals, possibly category-specific reputation facets. *Best done with
+  real usage data — don't build in a vacuum.*
+- **Step 13 — Fraud/anomaly detection.** Multi-account clustering, coordinated-review detection,
+  the address/device signals discussed. *Dramatically better built against real fraud patterns —
+  strong candidate to defer until post-launch.*
+- **Step 14 — RFQ / request-for-quote.** Customer posts a job, providers quote. (Note: the Saathi
+  post-and-accept flow is a cousin of this — revisit whether RFQ generalises from it.)
+- **Step 15 — Tiers + live tracking + arrival OTP.** The Uber-style live map, ETA,
+  urgent-vs-scheduled, dual shop/live location, and the **arrival OTP** (customer holds an OTP;
+  provider enters it to mark `arrived` — anti-substitution, upgrades `arrived` from self-reported
+  to customer-attested). Live tracking is the big real-time piece deferred from Step 11.
+
+**Service pivot (per-category, each its own model):**
+
+- **Domestic Help & Caregiving** (maid/cook/nanny/elder-care/Japa) — engagement model
+  **placement/subscription**, salary direct, no escrow. Individual + affiliated-bureau reputation.
+  *Next service domain after Saathi.*
+- Remaining categories from the engagement-model table — each decided on its own tax/risk merits
+  as it's worked.
+
+**Standing sequencing question (revisit after Saathi):** launch-and-learn vs keep-building. Steps
+12–13 especially improve with real data; there's a strong case to launch the core + Saathi to real
+users before building fraud detection and reputation refinements against imagined patterns.
+
+---
+
 ## Principles reaffirmed during the issue passes
 
 - **Friction asymmetric to intent:** customers frictionless; providers do a short, one-time, honestly-status'd application; strict guarantees underneath.

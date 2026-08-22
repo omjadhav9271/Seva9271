@@ -220,7 +220,7 @@ const main = async () => {
     : no(`\ncould not restore "${victim.name}" — it is now ${restored.engagement_model}, was ${original}`);
   if (tempId) console.log(`  ⚠ leftover temp category ${tempId} — delete it by hand.`);
 
-  console.log(`\n${pass} passed, ${fail} failed, ${skip} skipped`);
+  console.log(`\nRESULT: ${pass} passed, ${fail} failed, ${skip} skipped`);
   process.exit(fail > 0 ? 1 : 0);
 };
 

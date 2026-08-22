@@ -22,7 +22,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { Search, Layers, ArrowRight, Users } from 'lucide-react';
-import { fetchCategories, fetchCategoryCounts, styleFor, type CategoryRow } from '@/lib/categories';
+import { fetchCategories, fetchCategoryCounts, styleFor, categoryHref, type CategoryRow } from '@/lib/categories';
 
 export default function ServicesPage() {
   const [categories, setCategories] = useState<CategoryRow[]>([]);
@@ -113,7 +113,7 @@ export default function ServicesPage() {
               return (
                 <Link
                   key={cat.slug}
-                  href={`/providers?category=${cat.slug}`}
+                  href={categoryHref(cat)}
                   className="group rounded-2xl border border-[#2a2a2a] bg-[#161616] p-6 seva-card-hover flex flex-col"
                 >
                   <div

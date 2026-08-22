@@ -16,11 +16,20 @@
 import {
   Zap, Wrench, ChefHat, Sparkles, Heart, Car, Stethoscope, GraduationCap, Settings, Hammer,
   Leaf, Scissors, ShoppingBasket, Truck, Bike, Recycle, Shirt, Home, Construction, Smartphone,
-  Paintbrush, ShieldCheck, Ruler, Droplets, Tag, type LucideIcon,
+  Paintbrush, ShieldCheck, Ruler, Droplets, Footprints, Tag, type LucideIcon,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import type { EngagementModel } from '@/lib/supabase';
 
-export type CategoryRow = { id: string; name: string; slug: string };
+export type CategoryRow = {
+  id: string; name: string; slug: string;
+  /* How this category's money works. NULL means undecided, which is the honest state for most of
+     them — see /admin/categories. It is carried here because the DIRECTORY has to route on it:
+     an escrow category leads to a provider list and a booking, a `lead` category leads to its own
+     flow with no checkout in it. This is the first thing in the app to READ the column rather
+     than merely record it. */
+  engagement_model: EngagementModel | null;
+};
 
 export type CategoryStyle = { icon: LucideIcon; color: string; gradient: string };
 
@@ -51,6 +60,7 @@ const STYLES: Record<string, CategoryStyle> = {
   security:           { icon: ShieldCheck,    color: '#0891b2', gradient: 'from-cyan-600 to-teal-700' },
   tailor:             { icon: Ruler,          color: '#d946ef', gradient: 'from-fuchsia-500 to-purple-600' },
   'water-tanker':     { icon: Droplets,       color: '#06b6d4', gradient: 'from-cyan-500 to-blue-600' },
+  saathi:             { icon: Footprints,     color: '#14b8a6', gradient: 'from-teal-500 to-emerald-600' },
 };
 
 export const DEFAULT_CATEGORY_STYLE: CategoryStyle = {
@@ -71,10 +81,35 @@ export function chipLabel(name: string): string {
   return first.length <= 20 ? first : first.split('&')[0].trim();
 }
 
+/* Categories whose money model gives them a flow of their own, rather than the provider-list →
+   booking → escrow path every other category takes.
+
+   Keyed by SLUG, not by model, and that is deliberate: `lead` is a money posture, not a route.
+   A second lead category would need its own flow built before it could be listed here, and
+   sending it to /services/saathi because it shares a tax treatment would be nonsense. The model
+   is what makes the fork legitimate; the slug is what says the destination exists. */
+const CATEGORY_FLOWS: Record<string, string> = {
+  saathi: '/services/saathi',
+};
+
+/**
+ * Where a category tile goes.
+ *
+ * Escrow and undecided categories go to the ranked provider list, which is the front of the
+ * booking flow. A category with its own flow goes there instead — and the ONLY categories allowed
+ * to do that are ones whose engagement model actually differs, so a mis-keyed entry cannot quietly
+ * divert an escrow category away from checkout.
+ */
+export function categoryHref(cat: Pick<CategoryRow, 'slug' | 'engagement_model'>): string {
+  const flow = CATEGORY_FLOWS[cat.slug];
+  if (flow && cat.engagement_model && cat.engagement_model !== 'escrow') return flow;
+  return `/providers?category=${cat.slug}`;
+}
+
 /** The categories that actually exist, newest schema wins. Public read — no auth needed. */
 export async function fetchCategories(): Promise<CategoryRow[]> {
   const { data, error } = await supabase
-    .from('service_categories').select('id, name, slug').order('name');
+    .from('service_categories').select('id, name, slug, engagement_model').order('name');
   if (error) {
     console.error('Failed to load categories:', error.message);
     return [];

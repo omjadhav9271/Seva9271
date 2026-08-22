@@ -264,5 +264,5 @@ try {
   chrome?.kill();
 }
 
-console.log(`\n${pass} passed, ${fail} failed`);
+console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

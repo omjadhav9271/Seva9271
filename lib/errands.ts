@@ -1,0 +1,260 @@
+/* Saathi — the errand flow, client side.
+ *
+ * THE ONE THING TO KEEP STRAIGHT: an errand is not a booking, because the money is not Seva's.
+ * The customer pays the runner directly by UPI — goods plus the errand fee — and Seva accrues a
+ * small fee FROM THE RUNNER on the errand fee only, at settle. There is no checkout in this file,
+ * no Razorpay, no escrow and no wallet. If you find yourself importing lib/razorpay here, the
+ * category's engagement model has been forgotten. See 20260829120000.
+ *
+ * The second thing: EVERY write goes through an RPC, and the precise address is never in a table
+ * read. `errands` has its address columns revoked, so `select('*')` would 42501 — the helpers
+ * below name their columns, and the address comes from errandLocation() alone.
+ */
+import { supabase } from '@/lib/supabase';
+
+export type ErrandStatus =
+  | 'posted' | 'accepted' | 'in_progress' | 'completed' | 'settled'
+  | 'cancelled' | 'disputed' | 'expired';
+
+/* The columns a client may actually SELECT. Address, coordinates and pickup_geo are absent
+   because the grant is absent — this constant is the readable half of the lockdown, written out
+   so a `select('*')` never creeps back in. */
+export const ERRAND_SELECT =
+  'id, customer_id, runner_id, category_id, title, description, goods_estimate, errand_fee, ' +
+  'final_goods_cost, platform_fee, pickup_pincode, drop_pincode, status, receipt_url, ' +
+  'created_at, expires_at, accepted_at, completed_at, settled_at';
+
+export type ErrandRow = {
+  id: string;
+  customer_id: string;
+  runner_id: string | null;
+  category_id: string | null;
+  title: string;
+  description: string;
+  goods_estimate: number;
+  errand_fee: number;
+  final_goods_cost: number | null;
+  platform_fee: number | null;
+  pickup_pincode: string | null;
+  drop_pincode: string | null;
+  status: ErrandStatus;
+  receipt_url: string | null;
+  created_at: string;
+  expires_at: string | null;
+  accepted_at: string | null;
+  completed_at: string | null;
+  settled_at: string | null;
+};
+
+export type OpenErrand = {
+  id: string;
+  title: string;
+  description: string;
+  goods_estimate: number;
+  errand_fee: number;
+  pickup_pincode: string | null;
+  drop_pincode: string | null;
+  two_stop: boolean;
+  distance_km: number | null;
+  created_at: string;
+  expires_at: string | null;
+  bid_count: number;
+  my_bid: number | null;
+  within_my_limit: boolean;
+};
+
+export type ErrandLocation = {
+  errand_id: string;
+  viewer_role: 'customer' | 'runner' | 'admin';
+  revealed: boolean;
+  pickup_address: string | null;
+  pickup_pincode: string | null;
+  pickup_lat: number | null;
+  pickup_lng: number | null;
+  drop_address: string | null;
+  drop_pincode: string | null;
+  drop_lat: number | null;
+  drop_lng: number | null;
+};
+
+export type RunnerTier = {
+  runner_id: string;
+  code: string;
+  label: string;
+  rank: number;
+  errands_done: number;
+  trust: number;
+  goods_limit: number | null;
+  next_code: string | null;
+  next_label: string | null;
+  next_min_errands: number | null;
+  next_min_trust: number | null;
+  errands_to_next: number | null;
+  trust_to_next: number | null;
+};
+
+export type FeeBid = {
+  id: string;
+  errand_id: string;
+  runner_id: string;
+  amount: number;
+  note: string | null;
+  status: 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'expired';
+  created_at: string;
+  expires_at: string;
+};
+
+export type ErrandEvent = {
+  id: string;
+  errand_id: string;
+  from_status: string | null;
+  to_status: string;
+  actor_role: 'customer' | 'runner' | 'system' | 'admin' | null;
+  meta: Record<string, unknown> | null;
+  created_at: string;
+};
+
+/* Status presentation. `settled` is the terminal good state — NOT `completed`, which here means
+   "the runner is done and the customer has not yet confirmed they paid". Getting those two the
+   wrong way round would tell a customer the errand is over while the runner is still owed money. */
+export const ERRAND_STATUS: Record<ErrandStatus, { label: string; hint: string; text: string; bg: string }> = {
+  posted:      { label: 'Looking for a runner', hint: 'Runners nearby have been told.', text: 'text-sky-300',     bg: 'bg-sky-500/10' },
+  accepted:    { label: 'Runner assigned',      hint: 'They can see the address now.',  text: 'text-[#FF9933]',   bg: 'bg-[#FF9933]/10' },
+  in_progress: { label: 'Under way',            hint: 'Your runner is on it.',          text: 'text-amber-300',   bg: 'bg-amber-500/10' },
+  completed:   { label: 'Done — pay by UPI',    hint: 'Pay your runner, then confirm.', text: 'text-violet-300',  bg: 'bg-violet-500/10' },
+  settled:     { label: 'Settled',              hint: 'Paid directly and confirmed.',   text: 'text-emerald-300', bg: 'bg-emerald-500/10' },
+  cancelled:   { label: 'Cancelled',            hint: 'Nobody owes anybody anything.',  text: 'text-gray-400',    bg: 'bg-gray-500/10' },
+  disputed:    { label: 'In dispute',           hint: 'Our team is looking at it.',     text: 'text-red-300',     bg: 'bg-red-500/10' },
+  expired:     { label: 'Expired',              hint: 'Nobody picked it up in time.',   text: 'text-gray-400',    bg: 'bg-gray-500/10' },
+};
+
+export const TIER_STYLE: Record<string, { text: string; bg: string; ring: string }> = {
+  new:      { text: 'text-gray-300',    bg: 'bg-gray-500/10',    ring: 'ring-gray-500/30' },
+  bronze:   { text: 'text-amber-300',   bg: 'bg-amber-600/10',   ring: 'ring-amber-600/30' },
+  silver:   { text: 'text-slate-200',   bg: 'bg-slate-400/10',   ring: 'ring-slate-400/30' },
+  gold:     { text: 'text-yellow-300',  bg: 'bg-yellow-500/10',  ring: 'ring-yellow-500/30' },
+  platinum: { text: 'text-cyan-200',    bg: 'bg-cyan-400/10',    ring: 'ring-cyan-400/30' },
+};
+export const tierStyle = (code: string | null | undefined) =>
+  (code && TIER_STYLE[code]) || TIER_STYLE.new;
+
+export const rupees = (n: number | null | undefined) =>
+  n === null || n === undefined ? '—' : `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+/** One decimal, always — the pickup point is snapped to a ~250 m grid, so a second would be a lie. */
+export const errandDistance = (km: number | null) =>
+  km === null || km === undefined ? null : km < 1 ? `${Math.round(km * 1000 / 100) * 100} m away` : `${km.toFixed(1)} km away`;
+
+/* ── reads ─────────────────────────────────────────────────────────────────── */
+
+/** Every errand this user is party to — RLS decides which, so no filter is needed here. */
+export async function fetchMyErrands(): Promise<ErrandRow[]> {
+  const { data, error } = await supabase
+    .from('errands').select(ERRAND_SELECT).order('created_at', { ascending: false }).limit(100);
+  if (error) { console.error('Failed to load errands:', error.message); return []; }
+  return (data ?? []) as unknown as ErrandRow[];
+}
+
+export async function fetchErrand(id: string): Promise<ErrandRow | null> {
+  const { data, error } = await supabase
+    .from('errands').select(ERRAND_SELECT).eq('id', id).maybeSingle();
+  if (error) { console.error('Failed to load errand:', error.message); return null; }
+  return (data ?? null) as unknown as ErrandRow | null;
+}
+
+/**
+ * The address, and whether it was actually sent.
+ *
+ * `revealed: false` means the fields came back NULL from the server — not blanked in the browser.
+ * A runner who has not accepted gets NO ROW AT ALL, which is why this returns null rather than a
+ * withheld shape: there is nothing to render, not even an outline.
+ */
+export async function fetchErrandLocation(id: string): Promise<ErrandLocation | null> {
+  const { data, error } = await supabase.rpc('errand_location', { p_errand_id: id });
+  if (error) { console.error('errand_location failed:', error.message); return null; }
+  return ((data ?? [])[0] ?? null) as ErrandLocation | null;
+}
+
+export async function fetchOpenErrands(radiusKm = 15, limit = 30): Promise<OpenErrand[]> {
+  const { data, error } = await supabase.rpc('open_errands', { p_radius_km: radiusKm, p_limit: limit });
+  if (error) { console.error('open_errands failed:', error.message); return []; }
+  return (data ?? []) as OpenErrand[];
+}
+
+export async function fetchRunnerTier(runnerId: string): Promise<RunnerTier | null> {
+  const { data, error } = await supabase.rpc('runner_tier', { p_runner_id: runnerId });
+  if (error) { console.error('runner_tier failed:', error.message); return null; }
+  return ((data ?? [])[0] ?? null) as RunnerTier | null;
+}
+
+export async function fetchBids(errandId: string): Promise<FeeBid[]> {
+  const { data, error } = await supabase
+    .from('errand_fee_offers').select('*').eq('errand_id', errandId)
+    .order('created_at', { ascending: false });
+  if (error) { console.error('Failed to load offers:', error.message); return []; }
+  return (data ?? []) as FeeBid[];
+}
+
+export async function fetchErrandEvents(errandId: string): Promise<ErrandEvent[]> {
+  const { data, error } = await supabase
+    .from('errand_events').select('*').eq('errand_id', errandId).order('created_at');
+  if (error) { console.error('Failed to load the trail:', error.message); return []; }
+  return (data ?? []) as ErrandEvent[];
+}
+
+/** The Saathi provider row this user owns, if any — the "am I a runner" question. */
+export async function fetchMyRunnerId(): Promise<string | null> {
+  const { data, error } = await supabase.rpc('my_runner_id');
+  if (error) { console.error('my_runner_id failed:', error.message); return null; }
+  return (data ?? null) as string | null;
+}
+
+/* ── writes: every one an RPC ──────────────────────────────────────────────── */
+
+type Rpc = { error: string | null };
+const call = async (fn: string, args: Record<string, unknown>): Promise<Rpc & { data?: unknown }> => {
+  const { data, error } = await supabase.rpc(fn, args);
+  // The RPCs raise sentences meant for a person ("above your New limit of ₹300"), so the message
+  // is surfaced as-is rather than replaced with a generic failure.
+  return { error: error ? error.message : null, data };
+};
+
+export type PostErrandInput = {
+  title: string; description: string; errandFee: number; goodsEstimate: number;
+  pickupAddress?: string | null; pickupPincode?: string | null;
+  pickupLat?: number | null; pickupLng?: number | null;
+  dropAddress?: string | null; dropPincode?: string | null;
+  dropLat?: number | null; dropLng?: number | null;
+};
+
+export async function postErrand(input: PostErrandInput) {
+  return call('post_errand', {
+    p_title: input.title, p_description: input.description,
+    p_errand_fee: input.errandFee, p_goods_estimate: input.goodsEstimate,
+    p_pickup_address: input.pickupAddress ?? null, p_pickup_pincode: input.pickupPincode ?? null,
+    p_pickup_lat: input.pickupLat ?? null, p_pickup_lng: input.pickupLng ?? null,
+    p_drop_address: input.dropAddress ?? null, p_drop_pincode: input.dropPincode ?? null,
+    p_drop_lat: input.dropLat ?? null, p_drop_lng: input.dropLng ?? null,
+  });
+}
+
+export const acceptErrand = (id: string) => call('accept_errand', { p_errand_id: id });
+export const counterErrandFee = (id: string, amount: number, note?: string) =>
+  call('counter_errand_fee', { p_errand_id: id, p_amount: amount, p_note: note ?? null });
+export const acceptErrandBid = (bidId: string) => call('accept_errand_bid', { p_bid_id: bidId });
+export const startErrand = (id: string) => call('start_errand', { p_errand_id: id });
+export const completeErrand = (id: string, goodsCost: number | null, receiptUrl?: string | null) =>
+  call('complete_errand', { p_errand_id: id, p_final_goods_cost: goodsCost, p_receipt_url: receiptUrl ?? null });
+export const settleErrand = (id: string) => call('settle_errand', { p_errand_id: id });
+export const cancelErrand = (id: string, reason?: string) =>
+  call('cancel_errand', { p_errand_id: id, p_reason: reason ?? null });
+
+/**
+ * Navigation is delegated, exactly as it is for bookings: Google Maps geocodes an Indian address
+ * far better than we do (our own geocoder cannot find "Prem Auto, Kalyan"), and an in-app map
+ * would be a route, an ETA and a live position — all of which are Step 15, none of which is this.
+ */
+export const mapsLink = (address: string | null, lat: number | null, lng: number | null) =>
+  address ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`
+  : lat !== null && lng !== null ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
+  : null;

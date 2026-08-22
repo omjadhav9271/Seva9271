@@ -1,0 +1,360 @@
+'use client';
+
+/* /services/saathi/[id] — one errand, from both sides.
+ *
+ * THE REVEAL IS READ AFTER THE SERVER CONFIRMS, NEVER WHEN THE LOCAL STATUS STRING CHANGES.
+ * That distinction already cost this codebase a bug once: /bookings/[id] updated its status
+ * optimistically, so the effect that re-read the address fired while the transition RPC was still
+ * in flight, the server correctly answered "still requested → withheld", and the provider sat
+ * looking at "unlocks once you accept" on a booking they had just accepted. Here every action
+ * awaits its RPC and then re-reads BOTH the errand and the location. Slower by one round trip,
+ * and right.
+ *
+ * THE MONEY BLOCK IS A STATEMENT, NOT A CHECKOUT. There is no Pay button on this page and there
+ * must never be one: Seva does not hold errand money. What the page owes the customer is the
+ * arithmetic — what the goods cost, what the fee is, what the total to send by UPI is — and a
+ * confirm button that means "I have paid them", not "charge me".
+ */
+
+import { useState, useEffect, useCallback } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import {
+  Footprints, MapPin, Loader2, ShieldCheck, Navigation, CheckCircle2, XCircle, Wallet,
+  Clock, ArrowLeft, Lock, Receipt,
+} from 'lucide-react';
+import { useAuth } from '@/lib/auth-context';
+import { supabase } from '@/lib/supabase';
+import {
+  fetchErrand, fetchErrandLocation, fetchBids, fetchErrandEvents, fetchMyRunnerId,
+  acceptErrandBid, startErrand, completeErrand, settleErrand, cancelErrand,
+  ERRAND_STATUS, rupees, mapsLink,
+  type ErrandRow, type ErrandLocation, type FeeBid, type ErrandEvent,
+} from '@/lib/errands';
+
+export default function ErrandPage() {
+  const { id } = useParams<{ id: string }>();
+  const { user, loading: authLoading } = useAuth();
+  const router = useRouter();
+
+  const [errand, setErrand] = useState<ErrandRow | null>(null);
+  const [location, setLocation] = useState<ErrandLocation | null>(null);
+  const [bids, setBids] = useState<FeeBid[]>([]);
+  const [events, setEvents] = useState<ErrandEvent[]>([]);
+  const [myRunnerId, setMyRunnerId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    const [e, loc, b, ev] = await Promise.all([
+      fetchErrand(id), fetchErrandLocation(id), fetchBids(id), fetchErrandEvents(id),
+    ]);
+    setErrand(e); setLocation(loc); setBids(b); setEvents(ev);
+  }, [id]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!user) { router.replace(`/auth/signin?next=/services/saathi/${id}`); return; }
+    (async () => {
+      setMyRunnerId(await fetchMyRunnerId());
+      await refresh();
+      setLoading(false);
+    })();
+  }, [authLoading, user, router, id, refresh]);
+
+  // Live: a counter-offer arriving, or the other side moving the errand on.
+  useEffect(() => {
+    if (!user) return;
+    const channel = supabase
+      .channel(`saathi-errand-${id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'errands', filter: `id=eq.${id}` }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'errand_fee_offers', filter: `errand_id=eq.${id}` }, refresh)
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [id, user, refresh]);
+
+  /* One place where an action is run. The refresh is INSIDE, after the await, so the address is
+     re-read against what the server actually did — see the file header. */
+  const act = async (fn: () => Promise<{ error: string | null }>) => {
+    setBusy(true); setError(null);
+    const { error: err } = await fn();
+    if (err) setError(err);
+    await refresh();
+    setBusy(false);
+  };
+
+  if (authLoading || loading) {
+    return (
+      <div className="min-h-screen bg-[#0d0d0d] pt-20 flex items-center justify-center">
+        <Loader2 className="w-6 h-6 text-[#FF9933] animate-spin" />
+      </div>
+    );
+  }
+
+  if (!errand) {
+    return (
+      <div className="min-h-screen bg-[#0d0d0d] pt-20">
+        <div className="max-w-2xl mx-auto px-4 py-20 text-center">
+          <p className="text-gray-400 mb-4">That errand isn&apos;t yours, or no longer exists.</p>
+          <Link href="/services/saathi" className="text-sm font-medium text-[#FF9933] hover:text-[#e8872e]">
+            Back to Saathi
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const isCustomer = errand.customer_id === user?.id;
+  const isRunner = !!myRunnerId && errand.runner_id === myRunnerId;
+  const s = ERRAND_STATUS[errand.status];
+  const goods = errand.final_goods_cost ?? errand.goods_estimate ?? 0;
+  const total = Number(goods) + Number(errand.errand_fee);
+  const pendingBids = bids.filter((b) => b.status === 'pending');
+  const nav = location?.revealed
+    ? mapsLink(location.pickup_address, location.pickup_lat, location.pickup_lng) : null;
+
+  return (
+    <div className="min-h-screen bg-[#0d0d0d] pt-20">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        <Link href={isRunner ? '/services/saathi/runner' : '/services/saathi'}
+          className="inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white transition-colors">
+          <ArrowLeft className="w-4 h-4" /> Back
+        </Link>
+
+        <header className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 mb-1">
+                <Footprints className="w-4 h-4 text-teal-400" />
+                <span className="text-xs font-semibold uppercase tracking-wide text-teal-400">Saathi errand</span>
+              </div>
+              <h1 className="text-2xl font-black text-white">{errand.title}</h1>
+              <p className="text-gray-400 mt-2">{errand.description}</p>
+            </div>
+            <div className="text-right">
+              <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${s.bg} ${s.text} whitespace-nowrap`}>
+                {s.label}
+              </span>
+              <p className="text-xs text-gray-500 mt-2 max-w-[12rem]">{s.hint}</p>
+            </div>
+          </div>
+          <p className="text-xs text-gray-500 mt-4">
+            {isCustomer ? 'You posted this.' : isRunner ? 'You are running this.' : 'You are viewing this as an admin.'}
+          </p>
+        </header>
+
+        {error && (
+          <p className="text-sm text-red-300 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3">{error}</p>
+        )}
+
+        {/* ── the address, and its honest state ─────────────────────────────── */}
+        <section className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-6">
+          <h2 className="font-semibold text-white mb-4 flex items-center gap-2">
+            <MapPin className="w-4 h-4 text-[#FF9933]" /> Where
+          </h2>
+          {location?.revealed ? (
+            <div className="space-y-4">
+              <div>
+                <p className="text-xs uppercase tracking-wide text-gray-500 mb-1">
+                  {location.drop_address ? 'First stop' : 'Address'}
+                </p>
+                <p className="text-white">{location.pickup_address}</p>
+                {location.pickup_pincode && <p className="text-sm text-gray-500">{location.pickup_pincode}</p>}
+              </div>
+              {location.drop_address && (
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-gray-500 mb-1">Then</p>
+                  <p className="text-white">{location.drop_address}</p>
+                  {location.drop_pincode && <p className="text-sm text-gray-500">{location.drop_pincode}</p>}
+                </div>
+              )}
+              {nav && (
+                <a href={nav} target="_blank" rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold border border-[#2a2a2a] text-white hover:border-[#FF9933]/50 transition-colors">
+                  <Navigation className="w-4 h-4 text-[#FF9933]" /> Open in Google Maps
+                </a>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-start gap-3 rounded-xl bg-[#0f0f0f] border border-[#242424] px-4 py-4">
+              <Lock className="w-4 h-4 text-gray-500 mt-0.5 flex-shrink-0" />
+              <div>
+                <p className="text-sm text-gray-300">
+                  {errand.pickup_pincode ? `Somewhere in ${errand.pickup_pincode}` : 'Area not given'}
+                  {errand.drop_pincode ? ` → ${errand.drop_pincode}` : ''}
+                </p>
+                <p className="text-xs text-gray-500 mt-1">
+                  {['cancelled', 'expired'].includes(errand.status)
+                    ? 'This errand is closed, so the address is no longer shared.'
+                    : 'The full address goes to the runner who takes it — nobody else.'}
+                </p>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* ── the money, stated ─────────────────────────────────────────────── */}
+        <section className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-6">
+          <h2 className="font-semibold text-white mb-1 flex items-center gap-2">
+            <Wallet className="w-4 h-4 text-[#FF9933]" /> The money
+          </h2>
+          <p className="text-xs text-gray-500 mb-4">
+            Paid directly between the two of you by UPI. Seva doesn&apos;t hold or route it.
+          </p>
+          <dl className="space-y-2.5 text-sm">
+            <div className="flex items-center justify-between">
+              <dt className="text-gray-400">
+                {errand.final_goods_cost !== null ? 'What the runner spent' : 'Estimated to spend'}
+              </dt>
+              <dd className="text-white font-medium">{Number(goods) > 0 ? rupees(goods) : 'nothing'}</dd>
+            </div>
+            <div className="flex items-center justify-between">
+              <dt className="text-gray-400">Errand fee</dt>
+              <dd className="text-white font-medium">{rupees(errand.errand_fee)}</dd>
+            </div>
+            <div className="flex items-center justify-between pt-2.5 border-t border-[#2a2a2a]">
+              <dt className="text-white font-semibold">
+                {errand.status === 'settled' ? 'Paid by UPI' : 'To pay by UPI'}
+              </dt>
+              <dd className="text-white font-black text-lg">{rupees(total)}</dd>
+            </div>
+            {errand.platform_fee !== null && (
+              <div className="flex items-center justify-between pt-2.5 border-t border-[#2a2a2a] text-xs">
+                <dt className="text-gray-500">
+                  Seva&apos;s fee, charged to the runner on the errand fee only
+                </dt>
+                <dd className="text-gray-400">{rupees(errand.platform_fee)}</dd>
+              </div>
+            )}
+          </dl>
+          {errand.receipt_url && (
+            <p className="mt-4 text-xs text-gray-500 flex items-center gap-1.5">
+              <Receipt className="w-3.5 h-3.5" /> The runner attached a bill.
+            </p>
+          )}
+        </section>
+
+        {/* ── counter-offers, for the customer to choose between ─────────────── */}
+        {isCustomer && errand.status === 'posted' && pendingBids.length > 0 && (
+          <section className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-6">
+            <h2 className="font-semibold text-white mb-1">
+              {pendingBids.length} runner{pendingBids.length === 1 ? '' : 's'} asked for a different fee
+            </h2>
+            <p className="text-xs text-gray-500 mb-4">
+              Accepting one sets the fee and gives that runner the errand. The others are declined.
+            </p>
+            <div className="space-y-3">
+              {pendingBids.map((b) => (
+                <div key={b.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#0f0f0f] border border-[#242424] px-4 py-3">
+                  <div>
+                    <p className="text-white font-semibold">{rupees(b.amount)}</p>
+                    {b.note && <p className="text-xs text-gray-400 mt-0.5">“{b.note}”</p>}
+                  </div>
+                  <button
+                    onClick={() => act(() => acceptErrandBid(b.id))} disabled={busy}
+                    className="rounded-xl px-4 py-2 text-sm font-semibold saffron-btn disabled:opacity-60"
+                  >
+                    Accept {rupees(b.amount)}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ── what each side can do next ────────────────────────────────────── */}
+        <section className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-6">
+          <h2 className="font-semibold text-white mb-4">What happens next</h2>
+          <div className="flex flex-wrap gap-3">
+            {isRunner && errand.status === 'accepted' && (
+              <button onClick={() => act(() => startErrand(errand.id))} disabled={busy}
+                className="inline-flex items-center gap-2 saffron-btn rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-60">
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Footprints className="w-4 h-4" />} I&apos;m on it
+              </button>
+            )}
+
+            {isRunner && ['accepted', 'in_progress'].includes(errand.status) && (
+              <button
+                onClick={() => {
+                  const raw = window.prompt(
+                    'What did the goods actually cost? Enter 0 if there was nothing to buy.',
+                    String(errand.goods_estimate ?? 0),
+                  );
+                  if (raw === null) return;
+                  const n = Number(raw);
+                  if (!Number.isFinite(n) || n < 0) { setError('That is not an amount.'); return; }
+                  act(() => completeErrand(errand.id, n));
+                }}
+                disabled={busy}
+                className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold border border-[#2a2a2a] text-white hover:border-emerald-500/50 transition-colors disabled:opacity-60"
+              >
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" /> Done — record the bill
+              </button>
+            )}
+
+            {isCustomer && errand.status === 'completed' && (
+              <button onClick={() => act(() => settleErrand(errand.id))} disabled={busy}
+                className="inline-flex items-center gap-2 saffron-btn rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-60">
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                I&apos;ve paid {rupees(total)} — confirm
+              </button>
+            )}
+
+            {(isCustomer || isRunner) && ['posted', 'accepted', 'in_progress'].includes(errand.status) && (
+              <button onClick={() => act(() => cancelErrand(errand.id))} disabled={busy}
+                className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold border border-[#2a2a2a] text-gray-400 hover:text-red-300 hover:border-red-500/40 transition-colors disabled:opacity-60">
+                <XCircle className="w-4 h-4" /> Cancel
+              </button>
+            )}
+          </div>
+
+          {isCustomer && errand.status === 'completed' && (
+            <p className="text-xs text-gray-500 mt-4 flex items-start gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-teal-400" />
+              Confirm only once the money has actually reached them. Your runner can&apos;t mark
+              themselves paid — that is deliberately your call.
+            </p>
+          )}
+          {isCustomer && errand.status === 'posted' && pendingBids.length === 0 && (
+            <p className="text-xs text-gray-500 mt-4">
+              Runners nearby have been notified. If nobody takes it, raising the fee is usually what does.
+            </p>
+          )}
+        </section>
+
+        {/* ── the trail ─────────────────────────────────────────────────────── */}
+        {events.length > 0 && (
+          <section className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-6">
+            <h2 className="font-semibold text-white mb-4 flex items-center gap-2">
+              <Clock className="w-4 h-4 text-gray-500" /> History
+            </h2>
+            <ol className="space-y-3">
+              {events.map((ev) => {
+                const kind = (ev.meta?.event as string) ?? null;
+                const label =
+                  kind === 'dispatch' ? `Told ${ev.meta?.runners} runner(s) within ${ev.meta?.radius_km} km`
+                  : kind === 'fee_bid' ? `A runner asked for ${rupees(Number(ev.meta?.amount))}`
+                  : kind === 'bid_accepted' ? `Offer of ${rupees(Number(ev.meta?.fee))} accepted`
+                  : kind === 'unfilled_nudge' ? 'Nobody had taken it yet'
+                  : ERRAND_STATUS[ev.to_status as keyof typeof ERRAND_STATUS]?.label ?? ev.to_status;
+                return (
+                  <li key={ev.id} className="flex items-start gap-3 text-sm">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF9933] mt-1.5 flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-gray-300">{label}</p>
+                      <p className="text-xs text-gray-600">
+                        {new Date(ev.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                        {ev.actor_role ? ` · ${ev.actor_role}` : ''}
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}

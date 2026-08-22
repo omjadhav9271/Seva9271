@@ -651,7 +651,7 @@ try {
     }
   }
 
-  console.log(`\n${'='.repeat(60)}\n  ${pass} passed, ${fail} failed`);
+  console.log(`\n${'='.repeat(60)}\nRESULT: ${pass} passed, ${fail} failed`);
   if (fail) console.log('  The auth gate is NOT behaving as documented.');
   process.exitCode = fail ? 1 : 0;
 } catch (err) {
