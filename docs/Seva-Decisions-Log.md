@@ -771,7 +771,7 @@ category is worked.*
 
 ---
 
-## Saathi (Errand Runner) — first per-category service (✅ Phases 1–2 DONE · 🔜 Phase 3)
+## Saathi (Errand Runner) — first per-category service (✅ Phases 1–3 DONE)
 
 The first service to **wire** an engagement model (not just record it) to a real flow. Full design
 in `/docs/Seva-Saathi-Domain-Design.md`; build in `/docs/Seva-Saathi-Build-Spec.md`.
@@ -958,17 +958,89 @@ Two of its own failures were the check's fault, not the app's, and both are the 
   append-per-night audit table needs a retention policy before it becomes a production cost rather
   than a test one.
 
-**Still to build — Phase 3 (trust, tiers, visibility).** 🔴 The load-bearing piece is that
-`compute_reputation`'s operational term reads `bookings` **only**, so a runner with 50 errands and 0
-bookings scores a constant ops 5 — the exact "a constant term collapses the ranking" disease this
-log already documents from the seeded-reputation pass. Fixing it means `CREATE OR REPLACE` on a
-function `verify-step7`/`step8` assert against on a 2-decimal knife edge, so it must be **provably a
-no-op for any subject with zero errands**, proven with a before/after snapshot of every existing
-score rather than asserted. `recompute_all_reputation` iterates `DISTINCT customer_id FROM bookings`
-and would never recompute an errand-only customer. `verify-data-fidelity` will need extending, not
-exempting, for errand reviews whose `booking_id` is NULL. Also unbuilt: the errand review dimensions
-(honesty 0.40 / care 0.25 / speed 0.20 / communication 0.15), the runner dashboard, and the public
-"How trust works" page.
+### Phase 3 — trust, tiers, the gate, visibility (✅ done, 2026-08-23)
+
+**Errand reviews are ordinary rows in `reviews`.** One nullable `errand_id`, a XOR constraint over
+(booking_id, errand_id), a partial unique index per direction — and every downstream thing arrives
+free: `compute_reputation`'s review term, `update_provider_rating`'s star average, the reciprocity
+reveal, the rater weighting, the nightly recompute. A separate `errand_reviews` table would have
+needed all of it written again, and would have *been* the second reputation system the spec forbids.
+
+- **Per-dimension scores live in a `dimensions` jsonb, not eight more columns.** Errands rate
+  honesty/care/speed/communication one way and availability/clarity/fairness/respect the other; the
+  next category will rate different things again. Eight mostly-NULL columns per category is not a
+  schema. Reusing the booking `rating_*` columns with a per-direction *meaning* was the alternative
+  and is worse: a column whose semantics depend on another column is unreadable by anyone who does
+  not already know the rule.
+- **The overall star is computed server-side from the dimensions, weighted.** Nobody types it. A
+  fifth "overall" slider would let the number that matters disagree with its own components.
+- **🔴 The dimensions are public; the weights are not — enforced by the DATABASE.**
+  `errand_review_dimensions.weight` has no SELECT grant to `anon` or `authenticated` (same
+  mechanism as `floor_price` and provider coordinates); only the SECURITY DEFINER scorer reads it.
+  "Explain the rating at the point of rating" and "never publish the formula" pull in opposite
+  directions, and only one survives if a component gets to decide where the line is. Rationale:
+  a published weight stops being a measurement and becomes a target — the runner works the number
+  instead of the job, and a complaint can be aimed.
+- **The engine's 0.7/0.3 review/ops blend was NOT changed to the spec's 0.6/0.4.** Those constants
+  are the *engine's*, and they govern all 1,094 providers; re-weighting them is a marketplace-wide
+  re-tune (Step 12), not a per-category wiring decision. Flagged rather than done quietly.
+- **The operational term now pools bookings AND errands** — `count(*) FILTER (…)/count(*)` is
+  exactly the division `avg()` performed, so with zero errands every value is bit-identical to the
+  old one. Proven, not asserted: the migration snapshots ops-score/completion/cancellation for
+  every existing provider before and after and RAISEs if one moves.
+- **Receipt compliance is errand-only and neutral by construction** — worth at most 2 points, and
+  only over errands that handled goods money. A runner who only ever queues and collects has
+  nothing to prove and is not asked to.
+- **`recompute_all_reputation` now sees errand-only customers** (it iterated `DISTINCT customer_id
+  FROM bookings`, so someone who had only ever posted errands was never recomputed).
+- **Visibility, and its limit.** Runner dashboard: tier, score, progress-to-next, and their own
+  per-dimension breakdown. Over-limit errands are **shown and marked** ("needs Silver — 12 errands
+  away"), never hidden — hiding makes the app look empty and teaches nobody what the ladder is for.
+  Customer sees the runner's tier badge, star, review count and errands-settled. Public **`/trust`**
+  page, readable **signed out** — which is most of its job, since it answers "what will I be judged
+  on" for somebody deciding whether to sign up at all. It renders the dimensions and the ladder
+  from the DB rather than restating them, so the public promise cannot drift from the actual
+  question. `runner_public_profile` returns **named scalars, never the `service_providers` row** —
+  a SECURITY DEFINER function bypasses column grants, so returning the composite would have handed
+  back the coordinates a whole earlier migration withheld.
+
+**🔴 Three bugs this phase produced, and the one habit behind all three.** Each was a migration
+that asserted a *property of the schema* and shipped a *broken path*:
+
+1. **`reviews.booking_id` was still NOT NULL**, so `submit_errand_review` raised 23502 for every
+   user, always. The migration's own check — "no existing row has two subjects or none" — was green
+   *because* the feature was broken: there were no errand reviews to violate it, and there could
+   not be.
+2. **The reciprocity policy recursed.** Extending it to errands was written as an inline
+   `EXISTS (SELECT 1 FROM reviews …)` inside a policy *on* `reviews` — reintroducing character for
+   character the bug that `20260723120000` exists to fix. This broke **every review read on the
+   site**, bookings included, not just errands.
+3. **A verify assertion went green on the wrong error.** "A second review from the same side is
+   refused" passed on 23502 (the not-null bug) rather than 23505 (the unique index) — it would
+   have reported the same pass with the index deleted. Same shape as the `runner_tier` ambiguity,
+   where "the over-limit errand was refused" read as the gate working while the gate was raising
+   at every call.
+
+The habit: **asserting grants and constraints instead of exercising the path.** The fixes therefore
+build their own fixtures inside a subtransaction, perform the real write, and unwind — and the
+recursion fix ends by reading `reviews` under `SET LOCAL ROLE authenticated`, because the migration
+role bypasses RLS and a plain SELECT would have stayed green throughout the outage. Corollary now
+in `verify-saathi`: **an errored read is not an empty one** — a query that fails must be reported as
+a failure, never swallowed into "saw nothing", which is what "the runner cannot see it yet" looked
+like while the table was unreadable.
+
+*(Restoring the role by name matters too: the CLI connects as one role and elevates for the push,
+so `RESET ROLE` drops to the weaker one underneath and every later statement loses its rights.)*
+
+**Verified:** `scripts/verify-saathi.mjs` — 80 passed, 0 failed, covering the gate, the address
+reveal, fee-on-errand-fee-only, no wallet/payment/booking rows, the weighted composite proven not
+to be a mean, the one-sided reveal, and both parties' review terms rising in the *same* engine.
+`verify-step6` (26) and `verify-step7` (31) re-run green — the recursion fix restores booking
+review reads. `npm run typecheck` and `npm run build` pass.
+
+**Known, not fixed here:** `verify-step7`'s customer-ops assertion still fails on accumulated
+dispute data (pre-existing, documented above), and the `reputation_snapshots` growth question
+stands.
 
 ---
 

@@ -21,15 +21,18 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   Footprints, MapPin, Loader2, ShieldCheck, Navigation, CheckCircle2, XCircle, Wallet,
-  Clock, ArrowLeft, Lock, Receipt,
+  Clock, ArrowLeft, Lock, Receipt, Star, BadgeCheck, EyeOff, HelpCircle,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
+import { ErrandReview } from '@/components/errand-review';
 import {
   fetchErrand, fetchErrandLocation, fetchBids, fetchErrandEvents, fetchMyRunnerId,
+  fetchErrandReviews, fetchReviewDimensions, fetchRunnerProfile,
   acceptErrandBid, startErrand, completeErrand, settleErrand, cancelErrand,
-  ERRAND_STATUS, rupees, mapsLink,
+  ERRAND_STATUS, rupees, mapsLink, tierStyle, dimensionLabels, reviewComposite,
   type ErrandRow, type ErrandLocation, type FeeBid, type ErrandEvent,
+  type ErrandReview as ErrandReviewRow, type ReviewDimension, type RunnerProfile,
 } from '@/lib/errands';
 
 export default function ErrandPage() {
@@ -42,26 +45,39 @@ export default function ErrandPage() {
   const [bids, setBids] = useState<FeeBid[]>([]);
   const [events, setEvents] = useState<ErrandEvent[]>([]);
   const [myRunnerId, setMyRunnerId] = useState<string | null>(null);
+  const [reviews, setReviews] = useState<ErrandReviewRow[]>([]);
+  const [dims, setDims] = useState<ReviewDimension[]>([]);
+  const [runner, setRunner] = useState<RunnerProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [e, loc, b, ev] = await Promise.all([
+    const [e, loc, b, ev, rv] = await Promise.all([
       fetchErrand(id), fetchErrandLocation(id), fetchBids(id), fetchErrandEvents(id),
+      fetchErrandReviews(id),
     ]);
-    setErrand(e); setLocation(loc); setBids(b); setEvents(ev);
+    setErrand(e); setLocation(loc); setBids(b); setEvents(ev); setReviews(rv);
   }, [id]);
 
   useEffect(() => {
     if (authLoading) return;
     if (!user) { router.replace(`/auth/signin?next=/services/saathi/${id}`); return; }
     (async () => {
-      setMyRunnerId(await fetchMyRunnerId());
+      // Both directions at once: the form needs mine, and the review I am shown is scored on theirs.
+      const [rid, d] = await Promise.all([fetchMyRunnerId(), fetchReviewDimensions()]);
+      setMyRunnerId(rid); setDims(d);
       await refresh();
       setLoading(false);
     })();
   }, [authLoading, user, router, id, refresh]);
+
+  /* Who took it. Loaded off errand.runner_id rather than inside refresh() so it is not re-fetched
+     on every status change — the runner does not change once assigned. */
+  useEffect(() => {
+    if (!errand?.runner_id) { setRunner(null); return; }
+    fetchRunnerProfile(errand.runner_id).then(setRunner);
+  }, [errand?.runner_id]);
 
   // Live: a counter-offer arriving, or the other side moving the errand on.
   useEffect(() => {
@@ -114,6 +130,16 @@ export default function ErrandPage() {
   const nav = location?.revealed
     ? mapsLink(location.pickup_address, location.pickup_lat, location.pickup_lng) : null;
 
+  /* Reviews. RLS already decided what came back — mine always, theirs only once I have written
+     mine — so an absent counterpart here means "not revealed yet", never "they did not rate you".
+     The copy below has to say the first thing, because saying the second would be a lie that
+     makes people chase a review that already exists. */
+  const myDirection: ReviewDimension['direction'] | null =
+    isCustomer ? 'customer_to_provider' : isRunner ? 'provider_to_customer' : null;
+  const myReview = reviews.find((r) => r.reviewer_id === user?.id) ?? null;
+  const theirReview = reviews.find((r) => r.reviewer_id !== user?.id) ?? null;
+  const rt = tierStyle(runner?.tier_code);
+
   return (
     <div className="min-h-screen bg-[#0d0d0d] pt-20">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -146,6 +172,50 @@ export default function ErrandPage() {
 
         {error && (
           <p className="text-sm text-red-300 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3">{error}</p>
+        )}
+
+        {/* ── who took it ───────────────────────────────────────────────────
+            The customer's half of "common knowledge": the tier, the star, how many errands are
+            behind it. Not the formula — what it takes to climb is on /trust, what each answer is
+            worth is nowhere, by design. */}
+        {runner && !isRunner && (
+          <section className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-6">
+            <h2 className="font-semibold text-white mb-4">Your runner</h2>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-white font-semibold">{runner.business_name ?? 'A Saathi runner'}</p>
+                  {runner.is_verified && (
+                    <span className="inline-flex items-center gap-1 text-xs text-teal-300">
+                      <BadgeCheck className="w-3.5 h-3.5" /> ID verified
+                    </span>
+                  )}
+                </div>
+                <span className={`inline-block mt-2 text-xs font-bold uppercase tracking-wide px-2.5 py-1 rounded-full ring-1 ${rt.bg} ${rt.text} ${rt.ring}`}>
+                  {runner.tier_label} runner
+                </span>
+                {runner.city && <p className="text-xs text-gray-500 mt-2">{runner.city}</p>}
+              </div>
+              <div className="flex items-center gap-6 text-right">
+                <div>
+                  <p className="text-xl font-black text-white inline-flex items-center gap-1.5">
+                    <Star className="w-4 h-4 text-[#FF9933] fill-[#FF9933]" />
+                    {Number(runner.rating) > 0 ? Number(runner.rating).toFixed(1) : '—'}
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    {runner.total_reviews} review{runner.total_reviews === 1 ? '' : 's'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xl font-black text-white">{runner.errands_done}</p>
+                  <p className="text-xs text-gray-500">errands settled</p>
+                </div>
+              </div>
+            </div>
+            <Link href="/trust" className="mt-4 inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white transition-colors">
+              <HelpCircle className="w-3.5 h-3.5" /> How trust works on Seva
+            </Link>
+          </section>
         )}
 
         {/* ── the address, and its honest state ─────────────────────────────── */}
@@ -323,6 +393,58 @@ export default function ErrandPage() {
           )}
         </section>
 
+        {/* ── rating each other ─────────────────────────────────────────────
+            Only once SETTLED. `completed` means the runner says they are done and the money has
+            not been confirmed — a review written then is leverage over a payment, which is exactly
+            what submit_errand_review refuses server-side. The UI agrees with it rather than
+            offering a form the server will reject. */}
+        {errand.status === 'settled' && (
+          <>
+            {myDirection && !myReview && (
+              <ErrandReview errandId={errand.id} direction={myDirection} onDone={refresh} />
+            )}
+
+            {(myReview || theirReview) && (
+              <section className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-6 space-y-5">
+                <h2 className="font-semibold text-white">Ratings</h2>
+
+                {myReview && (
+                  <ReviewCard
+                    heading={myDirection === 'provider_to_customer' ? 'What you said about them' : 'What you said'}
+                    review={myReview}
+                    labels={dimensionLabels(dims, myReview.direction)}
+                  />
+                )}
+
+                {theirReview ? (
+                  <ReviewCard
+                    heading="What they said about you"
+                    review={theirReview}
+                    labels={dimensionLabels(dims, theirReview.direction)}
+                  />
+                ) : myReview ? (
+                  <div className="flex items-start gap-3 rounded-xl bg-[#0f0f0f] border border-[#242424] px-4 py-4">
+                    <EyeOff className="w-4 h-4 text-gray-500 mt-0.5 flex-shrink-0" />
+                    <div>
+                      <p className="text-sm text-gray-300">Their rating of you isn&apos;t shown yet.</p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        {/* Never "they haven't rated you" — this side genuinely cannot tell the
+                            difference, and guessing the unkind version invents a slight. */}
+                        Ratings unlock for both of you at the same time, so neither can answer the
+                        other. If they don&apos;t write one, theirs appears after fourteen days.
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
+
+                <Link href="/trust" className="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white transition-colors">
+                  <HelpCircle className="w-3.5 h-3.5" /> What these ratings do
+                </Link>
+              </section>
+            )}
+          </>
+        )}
+
         {/* ── the trail ─────────────────────────────────────────────────────── */}
         {events.length > 0 && (
           <section className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-6">
@@ -355,6 +477,50 @@ export default function ErrandPage() {
           </section>
         )}
       </div>
+    </div>
+  );
+}
+
+/* One review, rendered from its dimensions.
+ *
+ * The star shown is `_composite` — the exact weighted number the server computed — not the rounded
+ * integer in `rating`, so a 3.6 does not display as a 4 next to the answers that produced it. The
+ * WEIGHTS are still absent: this shows the four answers and their result, never how the result was
+ * reached. That column has no SELECT grant, so this cannot leak it even by mistake.
+ */
+function ReviewCard({
+  heading, review, labels,
+}: {
+  heading: string;
+  review: ErrandReviewRow;
+  labels: Record<string, string>;
+}) {
+  const scores = Object.entries(review.dimensions ?? {}).filter(([k]) => !k.startsWith('_'));
+  return (
+    <div className="rounded-xl bg-[#0f0f0f] border border-[#242424] px-4 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <p className="text-sm font-medium text-gray-200">{heading}</p>
+        <span className="inline-flex items-center gap-1.5 text-sm font-bold text-white">
+          <Star className="w-4 h-4 text-[#FF9933] fill-[#FF9933]" />
+          {reviewComposite(review).toFixed(1)}
+        </span>
+      </div>
+      <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-2">
+        {scores.map(([code, score]) => (
+          <div key={code} className="flex items-center justify-between gap-3 text-xs">
+            <dt className="text-gray-400 truncate">{labels[code] ?? code}</dt>
+            <dd className="flex items-center gap-0.5 flex-shrink-0" aria-label={`${score} out of 5`}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <Star
+                  key={n}
+                  className={`w-3 h-3 ${Number(score) >= n ? 'text-[#FF9933] fill-[#FF9933]' : 'text-gray-700'}`}
+                />
+              ))}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {review.comment && <p className="text-sm text-gray-300 mt-3 italic">“{review.comment}”</p>}
     </div>
   );
 }

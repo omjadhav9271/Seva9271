@@ -20,12 +20,15 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Bike, MapPin, Wallet, Loader2, Lock, ArrowRight, TrendingUp, RefreshCw, Package,
+  Star, HelpCircle,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import {
-  fetchOpenErrands, fetchMyRunnerId, fetchRunnerTier, acceptErrand, counterErrandFee,
-  errandDistance, rupees, tierStyle, type OpenErrand, type RunnerTier,
+  fetchOpenErrands, fetchMyRunnerId, fetchRunnerTier, fetchMyDimensions,
+  acceptErrand, counterErrandFee,
+  errandDistance, rupees, tierStyle,
+  type OpenErrand, type RunnerTier, type DimensionScore,
 } from '@/lib/errands';
 
 export default function RunnerFeedPage() {
@@ -34,6 +37,7 @@ export default function RunnerFeedPage() {
 
   const [runnerId, setRunnerId] = useState<string | null>(null);
   const [tier, setTier] = useState<RunnerTier | null>(null);
+  const [dims, setDims] = useState<DimensionScore[]>([]);
   const [feed, setFeed] = useState<OpenErrand[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -41,12 +45,14 @@ export default function RunnerFeedPage() {
   const [radius, setRadius] = useState(15);
 
   const load = useCallback(async (rid: string | null, km: number) => {
-    const [rows, t] = await Promise.all([
+    const [rows, t, d] = await Promise.all([
       fetchOpenErrands(km, 40),
       rid ? fetchRunnerTier(rid) : Promise.resolve(null),
+      rid ? fetchMyDimensions() : Promise.resolve([]),
     ]);
     setFeed(rows);
     setTier(t);
+    setDims(d);
   }, []);
 
   useEffect(() => {
@@ -185,6 +191,41 @@ export default function RunnerFeedPage() {
                   </p>
                 </div>
               )}
+
+              {/* How they actually score on each thing they are judged on — which is different
+                  from, and more useful than, one number. What each answer is WORTH stays ours:
+                  my_errand_dimensions returns no weights, and the column has no grant to leak. */}
+              {dims.length > 0 && (
+                <div className="mt-4 pt-4 border-t border-[#2a2a2a]">
+                  <p className="text-xs uppercase tracking-wide text-gray-500 mb-3">
+                    What customers rate you on
+                  </p>
+                  <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-3">
+                    {dims.map((d) => (
+                      <div key={d.code}>
+                        <div className="flex items-center justify-between gap-3">
+                          <dt className="text-sm text-gray-300 truncate" title={d.help}>{d.label}</dt>
+                          <dd className="inline-flex items-center gap-1.5 flex-shrink-0 text-sm font-semibold text-white">
+                            <Star className="w-3.5 h-3.5 text-[#FF9933] fill-[#FF9933]" />
+                            {Number(d.avg_score).toFixed(1)}
+                          </dd>
+                        </div>
+                        {/* A bar, so a weak dimension is visible without reading four numbers. */}
+                        <div className="mt-1 h-1 rounded-full bg-[#0f0f0f] overflow-hidden">
+                          <div className="h-full bg-[#FF9933]/60" style={{ width: `${(Number(d.avg_score) / 5) * 100}%` }} />
+                        </div>
+                        <p className="text-[11px] text-gray-600 mt-1">
+                          from {d.n} rating{d.n === 1 ? '' : 's'}
+                        </p>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              )}
+
+              <Link href="/trust" className="mt-4 inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white transition-colors">
+                <HelpCircle className="w-3.5 h-3.5" /> How trust works on Seva
+              </Link>
             </div>
           )}
 

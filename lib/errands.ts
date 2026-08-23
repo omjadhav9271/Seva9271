@@ -249,6 +249,122 @@ export const settleErrand = (id: string) => call('settle_errand', { p_errand_id:
 export const cancelErrand = (id: string, reason?: string) =>
   call('cancel_errand', { p_errand_id: id, p_reason: reason ?? null });
 
+/* ── trust: the visible half ────────────────────────────────────────────────
+ *
+ * 🔴 NOTHING HERE CAN SEE A WEIGHT. `errand_review_dimensions.weight` has no SELECT grant, so the
+ * label and the help text arrive and the arithmetic does not. That split is enforced by the
+ * database, not by this module remembering to omit a field — which matters, because "explain what
+ * you are judged on" and "never publish the formula" are both requirements and only one of them
+ * survives if a component decides where the line is.
+ */
+
+export type ReviewDimension = {
+  code: string;
+  direction: 'customer_to_provider' | 'provider_to_customer';
+  label: string;
+  help: string;
+  sort_order: number;
+};
+
+export type RunnerProfile = {
+  runner_id: string;
+  business_name: string | null;
+  city: string | null;
+  trust_score: number;
+  rating: number;
+  total_reviews: number;
+  trust_tier: number;
+  is_verified: boolean;
+  tier_code: string;
+  tier_label: string;
+  errands_done: number;
+};
+
+export type DimensionScore = { code: string; label: string; help: string; avg_score: number; n: number };
+
+export type ErrandReview = {
+  id: string;
+  errand_id: string;
+  reviewer_id: string;
+  direction: 'customer_to_provider' | 'provider_to_customer';
+  rating: number;
+  comment: string | null;
+  dimensions: Record<string, number> | null;
+  created_at: string;
+};
+
+/**
+ * What a side is asked to rate. Ordered by the DB, not by the component.
+ *
+ * The direction is optional because a settled errand needs BOTH sets at once: the form asks your
+ * four, and the review you are shown in return is scored on the other four. Reading them in one
+ * request and indexing by code beats two round trips and a second loading state.
+ */
+export async function fetchReviewDimensions(
+  direction?: ReviewDimension['direction'],
+): Promise<ReviewDimension[]> {
+  let q = supabase
+    .from('errand_review_dimensions')
+    .select('code, direction, label, help, sort_order');
+  if (direction) q = q.eq('direction', direction);
+  const { data, error } = await q.order('sort_order');
+  if (error) { console.error('review dimensions failed:', error.message); return []; }
+  return (data ?? []) as ReviewDimension[];
+}
+
+/** code → label, for rendering somebody else's scores. Keyed per direction; the two sets differ. */
+export const dimensionLabels = (dims: ReviewDimension[], direction: ReviewDimension['direction']) =>
+  Object.fromEntries(
+    dims.filter((d) => d.direction === direction).map((d) => [d.code, d.label] as const),
+  ) as Record<string, string>;
+
+/** The exact weighted composite the server computed, kept beside the rounded star. */
+export const reviewComposite = (r: Pick<ErrandReview, 'dimensions' | 'rating'>) =>
+  Number(r.dimensions?._composite ?? r.rating);
+
+export type TierLevel = {
+  code: string; label: string; rank: number;
+  min_errands: number; min_trust: number; goods_limit: number | null;
+};
+
+/** The ladder itself. Anon-readable on purpose — /trust is read before anyone signs up. */
+export async function fetchTierLadder(): Promise<TierLevel[]> {
+  const { data, error } = await supabase
+    .from('runner_tier_levels')
+    .select('code, label, rank, min_errands, min_trust, goods_limit')
+    .order('rank');
+  if (error) { console.error('tier ladder failed:', error.message); return []; }
+  return (data ?? []) as TierLevel[];
+}
+
+export async function fetchRunnerProfile(runnerId: string): Promise<RunnerProfile | null> {
+  const { data, error } = await supabase.rpc('runner_public_profile', { p_runner_id: runnerId });
+  if (error) { console.error('runner_public_profile failed:', error.message); return null; }
+  return ((data ?? [])[0] ?? null) as RunnerProfile | null;
+}
+
+export async function fetchMyDimensions(): Promise<DimensionScore[]> {
+  const { data, error } = await supabase.rpc('my_errand_dimensions');
+  if (error) { console.error('my_errand_dimensions failed:', error.message); return []; }
+  return (data ?? []) as DimensionScore[];
+}
+
+/* Reviews on one errand. RLS decides what comes back: your own always, the other side's only once
+   you have written yours (or after fourteen days). So an empty counterpart here means "not
+   revealed yet", never "they did not review you" — the UI has to say the former. */
+export async function fetchErrandReviews(errandId: string): Promise<ErrandReview[]> {
+  const { data, error } = await supabase
+    .from('reviews')
+    .select('id, errand_id, reviewer_id, direction, rating, comment, dimensions, created_at')
+    .eq('errand_id', errandId);
+  if (error) { console.error('Failed to load reviews:', error.message); return []; }
+  return (data ?? []) as unknown as ErrandReview[];
+}
+
+/** The overall star is computed server-side from these; nobody types an overall score. */
+export const submitErrandReview = (errandId: string, scores: Record<string, number>, comment?: string) =>
+  call('submit_errand_review', { p_errand_id: errandId, p_scores: scores, p_comment: comment ?? null });
+
 /**
  * Navigation is delegated, exactly as it is for bookings: Google Maps geocodes an Indian address
  * far better than we do (our own geocoder cannot find "Prem Auto, Kalyan"), and an in-app map

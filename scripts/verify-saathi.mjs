@@ -27,6 +27,15 @@
         booking anywhere in the flow
     (i) reputation is recomputed for both parties at settle
     (j) the `offers` table was not touched (booking_id is still NOT NULL)
+    (k) 🔴 the review WEIGHTS are unreadable by any client while the QUESTIONS are public — the
+        two halves of "explain the rating, never publish the formula"
+    (l) errand reviews: settled-only, complete-only, one per side, parties only; the overall star
+        is WEIGHTED and computed server-side, not typed; neither side sees the other's until both
+        have written
+    (m) 🔴 the errand review reaches the EXISTING Step-7 engine — review_count rises for both
+        parties and the breakdown counts errands — rather than a second reputation system
+    (n) the visible half: runner_public_profile carries a tier and no coordinates;
+        my_errand_dimensions is own-only and weightless
 
   Usage — credentials come from .env.local (see .env.example):
     node scripts/verify-saathi.mjs
@@ -73,7 +82,22 @@ if (!runnerUser || !customerId) { console.log('Cannot run: need the provider and
 
 const created = [];   // errand ids to sweep at the end
 const cleanup = async () => {
-  if (created.length) await service.from('errands').delete().in('id', created);
+  if (!created.length) return;
+  await service.from('errands').delete().in('id', created);
+
+  /* The reviews went with the errands — reviews.errand_id is ON DELETE CASCADE — but
+     update_provider_rating fires AFTER INSERT OR UPDATE and not on DELETE, so `rating` and
+     `total_reviews` would go on counting a review that no longer exists. 20260825120000 exists
+     because those two columns once drifted from the rows underneath them and made the catalogue
+     sort wrong; a verify script must not be the thing that recreates that drift every run. So the
+     counters are recomputed from what is actually left, and both scores re-derived from there. */
+  const { data: left } = await service.from('reviews')
+    .select('rating').eq('provider_id', runnerRow.id).eq('direction', 'customer_to_provider');
+  const n = (left ?? []).length;
+  const avg = n ? Math.round((left.reduce((a, r) => a + Number(r.rating), 0) / n) * 100) / 100 : 0;
+  await service.from('service_providers').update({ rating: avg, total_reviews: n }).eq('id', runnerRow.id);
+  await service.rpc('compute_reputation', { p_subject_type: 'provider', p_subject_id: runnerRow.id });
+  await service.rpc('compute_reputation', { p_subject_type: 'customer', p_subject_id: customerId });
 };
 
 // ---------------------------------------------------------------- fixture
@@ -146,7 +170,10 @@ for (const table of ['errands', 'errand_events', 'errand_fee_offers']) {
 for (const [fn, args] of [['post_errand', { p_title: 'x', p_description: 'x', p_errand_fee: 1 }],
                           ['open_errands', {}], ['accept_errand', { p_errand_id: saathi.id }],
                           ['settle_errand', { p_errand_id: saathi.id }],
-                          ['errand_location', { p_errand_id: saathi.id }]]) {
+                          ['errand_location', { p_errand_id: saathi.id }],
+                          ['submit_errand_review', { p_errand_id: saathi.id, p_scores: {} }],
+                          ['runner_public_profile', { p_runner_id: saathi.id }],
+                          ['my_errand_dimensions', {}]]) {
   const { error } = await anon.rpc(fn, args);
   if (error) ok(`anon cannot execute ${fn} (${error.code || 'refused'})`);
   else no(`🔴 anon executed ${fn} — the default-privileges EXECUTE grant is still there`);
@@ -374,6 +401,232 @@ if (offersProbe && /booking_id/.test(errMsg(offersProbe))) {
 } else {
   no('🔴 an offer was inserted with no booking_id — the offers table was changed');
 }
+
+// ---------------------------------------------------------------- (k) the two halves of the split
+console.log('\n[k] 🔴 the questions are public, the weights are nobody\'s');
+
+/* The service role is the ORACLE here, and the fact that it is the only role that can be one is
+   itself the property under test: the composite below is checked against real weights, read with a
+   key no browser has. If this select ever succeeds from `customer` or `anon`, the formula is out. */
+const { data: wRows, error: wReadErr } = await service
+  .from('errand_review_dimensions').select('code, direction, weight');
+const weightOf = Object.fromEntries((wRows ?? [])
+  .filter((r) => r.direction === 'customer_to_provider').map((r) => [r.code, Number(r.weight)]));
+
+const { error: wCliErr } = await customer.from('errand_review_dimensions').select('weight').limit(1);
+if (denied(wCliErr)) ok(`🔴 a signed-in client cannot SELECT the review weights (${wCliErr.code})`);
+else no('🔴 the formula weights are readable by a signed-in client: ' + (errMsg(wCliErr) || 'no error at all'));
+
+const { error: wAnonErr } = await anon.from('errand_review_dimensions').select('weight').limit(1);
+if (denied(wAnonErr)) ok(`anon cannot read the weights either (${wAnonErr.code})`);
+else no('🔴 anon can read the weights: ' + (errMsg(wAnonErr) || 'no error at all'));
+
+/* …and the other half, which a stricter lockdown would have quietly broken: /trust is read BEFORE
+   signing up, so the labels have to survive signed out. A pass on the two checks above with a fail
+   here is not a safer system, it is a page that cannot explain itself. */
+const { data: pubDims, error: pubErr } = await anon
+  .from('errand_review_dimensions').select('code, direction, label, help').order('sort_order');
+const pubRun = (pubDims ?? []).filter((d) => d.direction === 'customer_to_provider');
+const pubCus = (pubDims ?? []).filter((d) => d.direction === 'provider_to_customer');
+if (!pubErr && pubRun.length === 4 && pubCus.length === 4) {
+  ok(`the questions ARE readable signed out — ${pubRun.length} about the runner, ${pubCus.length} about the customer (/trust)`);
+} else no('the dimension labels are not publicly readable: ' + (errMsg(pubErr) || `${(pubDims ?? []).length} rows`));
+if ((pubDims ?? []).every((d) => d.help && d.help.trim().endsWith('?'))) {
+  ok('every dimension carries the QUESTION it answers, not just a noun');
+} else no('a dimension has no question in its help text');
+
+// ---------------------------------------------------------------- (l) the reviews themselves
+console.log('\n[l] rating each other — settled only, complete only, once each');
+
+// Anchored before any review is written, so (m) can prove the number moved BECAUSE of them.
+const snapOf = async (type, id) => {
+  const { data } = await service.from('reputation_snapshots')
+    .select('score, breakdown, computed_at').eq('subject_type', type).eq('subject_id', id)
+    .order('computed_at', { ascending: false }).limit(1);
+  return data?.[0] ?? null;
+};
+const preProv = await snapOf('provider', runnerRow.id);
+const preCust = await snapOf('customer', customerId);
+
+const custScores = { honesty: 5, care: 1, speed: 1, communication: 1 };
+const runScores = { availability: 4, clarity: 5, fairness: 5, respect: 5 };
+
+/* eFree is ACCEPTED, not settled — the runner says nothing about the money yet. A review written
+   now is leverage over a payment that has not happened, which is exactly why the RPC refuses it. */
+const { error: earlyErr } = await customer.rpc('submit_errand_review',
+  { p_errand_id: eFree, p_scores: custScores });
+if (earlyErr && /settled/i.test(errMsg(earlyErr))) ok('a review before settlement is refused, in those words');
+else if (earlyErr) no('refused for the wrong reason: ' + errMsg(earlyErr));
+else no('🔴 an unsettled errand was reviewed');
+
+const { error: partialErr } = await customer.rpc('submit_errand_review',
+  { p_errand_id: eBid, p_scores: { honesty: 5, care: 1 } });
+if (partialErr && /missing rating/i.test(errMsg(partialErr))) {
+  ok('a partial review is refused — a half-answered form would be scored against the full weight and read as a bad review');
+} else no('a partial review was not refused for being partial: ' + (errMsg(partialErr) || 'accepted'));
+
+const { error: rangeErr } = await customer.rpc('submit_errand_review',
+  { p_errand_id: eBid, p_scores: { ...custScores, honesty: 9 } });
+if (rangeErr && /1-5/.test(errMsg(rangeErr))) ok('a score outside 1–5 is refused');
+else no('an out-of-range score was not refused: ' + (errMsg(rangeErr) || 'accepted'));
+
+if (outsiderId) {
+  const { error: outErr } = await outsider.rpc('submit_errand_review',
+    { p_errand_id: eBid, p_scores: custScores });
+  if (outErr && /not a party/i.test(errMsg(outErr))) ok('a stranger cannot review an errand they had nothing to do with');
+  else no('the outsider review was not refused as a non-party: ' + (errMsg(outErr) || 'accepted'));
+} else sk('a non-party cannot review — no OUTSIDER account configured');
+
+/* 🔴 THE STAR IS COMPUTED, NOT TYPED — and it is WEIGHTED, which is the part a plain average would
+   pass by accident. 5/1/1/1 was chosen for exactly that: honesty carries the most weight, so the
+   weighted answer (2.6) and the unweighted one (2.0) round to DIFFERENT integers. An assertion that
+   only checked "rating is between 1 and 5" would be green against a mean, against a median, and
+   against a constant. */
+const { data: revId, error: revErr } = await customer.rpc('submit_errand_review',
+  { p_errand_id: eBid, p_scores: custScores, p_comment: 'Brought the right thing and showed me the bill — but it took half the afternoon.' });
+if (revErr) no('the customer could not review a settled errand: ' + errMsg(revErr));
+else ok('the customer rated the runner on all four dimensions');
+
+const { data: revRow } = await service.from('reviews')
+  .select('id, errand_id, booking_id, direction, rating, comment, dimensions, provider_id, customer_id, reviewer_id')
+  .eq('id', revId).maybeSingle();
+
+if (revRow?.errand_id === eBid && revRow?.booking_id === null) {
+  ok('the review is an ordinary `reviews` row pointing at the errand and at NO booking');
+} else no(`the review's subject is wrong: errand_id=${revRow?.errand_id}, booking_id=${revRow?.booking_id}`);
+if (revRow?.direction === 'customer_to_provider' && revRow?.reviewer_id === customerId
+    && revRow?.provider_id === runnerRow.id) {
+  ok('direction, reviewer and subject were all derived server-side from the errand');
+} else no('the review parties are wrong: ' + JSON.stringify({ d: revRow?.direction, r: revRow?.reviewer_id }));
+
+const composite = Number(revRow?.dimensions?._composite);
+const plainMean = Object.values(custScores).reduce((a, b) => a + b, 0) / 4;
+if (Object.keys(weightOf).length === 4) {
+  const wsum = Object.values(weightOf).reduce((a, b) => a + b, 0);
+  const expected = Math.round(
+    Object.entries(custScores).reduce((a, [k, v]) => a + v * weightOf[k], 0) / wsum * 100) / 100;
+  if (composite === expected) ok(`the composite is the WEIGHTED score the server computed: ${composite}`);
+  else no(`composite ${composite}, expected ${expected} from the real weights`);
+} else {
+  sk('exact-composite check — the service role could not read the weights: ' + errMsg(wReadErr));
+}
+if (composite !== plainMean && Math.round(composite) !== Math.round(plainMean)) {
+  ok(`and it is provably NOT a plain average (weighted ${composite} → ${revRow?.rating}★, unweighted ${plainMean} → ${Math.round(plainMean)}★)`);
+} else no(`the composite ${composite} is indistinguishable from the unweighted mean ${plainMean}`);
+if (revRow?.rating === Math.round(composite)) ok('the stored star is that composite, rounded — nobody typed it');
+else no(`rating ${revRow?.rating} is not round(${composite})`);
+
+/* THE RECIPROCITY REVEAL. The runner has not written theirs, so they must see NOTHING — not a
+   blanked row, not a count. This is the same invariant Step-6 has for bookings; the only reason it
+   needs re-asserting is that the policy compared booking_id to booking_id, and NULL = NULL is not
+   true, so an errand review would have stayed hidden for fourteen days even after reciprocation. */
+/* 🔴 AN ERRORED READ IS NOT AN EMPTY ONE. "Zero rows came back" is the expected result here and
+   also what a permission failure, a bad column name or a dead session looks like — so the error is
+   captured and reported as a FAILURE rather than swallowed into the pass. Returning null for
+   "could not tell" keeps the two apart at every call site below. */
+const seenBy = async (client, who) => {
+  const { data, error } = await client.from('reviews')
+    .select('id, direction, reviewer_id').eq('errand_id', eBid);
+  if (error) { no(`the ${who}'s read of the reviews FAILED (${error.code || '?'}): ${errMsg(error)}`); return null; }
+  return data ?? [];
+};
+
+const seenEarly = await seenBy(runner, 'runner');
+if (seenEarly === null) { /* already reported */ }
+else if (seenEarly.length === 0) ok('🔴 the runner cannot see the rating written about them before writing their own');
+else no(`🔴 the runner sees ${seenEarly.length} review(s) without having written one`);
+
+const { data: revId2, error: revErr2 } = await runner.rpc('submit_errand_review',
+  { p_errand_id: eBid, p_scores: runScores, p_comment: 'Clear instructions, paid the moment I was done.' });
+if (revErr2) no('the runner could not rate the customer: ' + errMsg(revErr2));
+else ok('the runner rated the CUSTOMER — the ladder runs both ways');
+
+const { data: revRow2 } = await service.from('reviews')
+  .select('direction, rating, dimensions, customer_id').eq('id', revId2).maybeSingle();
+if (revRow2?.direction === 'provider_to_customer' && revRow2?.customer_id === customerId) {
+  ok('and it is scored on the CUSTOMER\'s four questions, not the runner\'s');
+} else no('the runner\'s review has the wrong direction or subject');
+
+const seenNow = await seenBy(runner, 'runner');
+const seenCustNow = await seenBy(customer, 'customer');
+if (seenNow?.length === 2 && seenCustNow?.length === 2) {
+  ok('once both have written, both are revealed — to both sides at the same moment');
+} else if (seenNow && seenCustNow) {
+  no(`after reciprocation the runner sees ${seenNow.length} and the customer ${seenCustNow.length}, expected 2 and 2`
+     + ` [runner rows: ${JSON.stringify(seenNow)}] [customer rows: ${JSON.stringify(seenCustNow)}]`);
+}
+
+/* The refusal must be THE UNIQUE INDEX's refusal, not any refusal — the same trap as the goods
+   gate. This assertion was green on its first run for the wrong reason: `reviews.booking_id` was
+   still NOT NULL, so EVERY errand review failed with 23502 and "a second review is refused" was
+   true of the first one too. It would have reported exactly the same pass with the unique index
+   deleted. It now names the code it expects. */
+const { error: dupErr } = await customer.rpc('submit_errand_review',
+  { p_errand_id: eBid, p_scores: custScores });
+if (dupErr && (dupErr.code === '23505' || /duplicate key|uniq_review_per_errand/i.test(errMsg(dupErr)))) {
+  ok('a second review from the same side is refused BY THE UNIQUE INDEX (23505)');
+} else if (dupErr) {
+  no(`the second review was refused, but by ${dupErr.code}: ${errMsg(dupErr)} — not the one-per-side rule`);
+} else no('🔴 the customer reviewed the same errand twice');
+
+// ---------------------------------------------------------------- (m) it is the SAME engine
+console.log('\n[m] 🔴 the errand review reaches the Step-7 engine — no second reputation system');
+
+if (preProv?.breakdown && Number(preProv.breakdown.errands_counted) >= 1) {
+  ok(`the settle-time snapshot already counted the errand (errands_counted=${preProv.breakdown.errands_counted}, receipt_compliance=${preProv.breakdown.receipt_compliance})`);
+} else no('the provider snapshot does not count errands: ' + JSON.stringify(preProv?.breakdown ?? null));
+
+await service.rpc('compute_reputation', { p_subject_type: 'provider', p_subject_id: runnerRow.id });
+await service.rpc('compute_reputation', { p_subject_type: 'customer', p_subject_id: customerId });
+const postProv = await snapOf('provider', runnerRow.id);
+const postCust = await snapOf('customer', customerId);
+
+const provUp = Number(postProv?.breakdown?.review_count) - Number(preProv?.breakdown?.review_count);
+if (provUp === 1) ok(`the runner's review term grew by exactly the errand review (review_count ${preProv?.breakdown?.review_count} → ${postProv?.breakdown?.review_count})`);
+else no(`the runner's review_count moved by ${provUp}, expected 1`);
+
+const custUp = Number(postCust?.breakdown?.review_count) - Number(preCust?.breakdown?.review_count);
+if (custUp === 1) ok(`the customer's review term grew too (review_count ${preCust?.breakdown?.review_count} → ${postCust?.breakdown?.review_count}) — bidirectional, in the same engine`);
+else no(`the customer's review_count moved by ${custUp}, expected 1`);
+
+// The one place a second engine would show itself: a table of errand-only reputation.
+const { error: sepErr } = await service.from('errand_reputation').select('*').limit(1);
+if (sepErr) ok('there is no separate errand reputation table — the engine is shared');
+else no('🔴 an `errand_reputation` table exists — that is the second system the spec forbids');
+
+// ---------------------------------------------------------------- (n) the visible half
+console.log('\n[n] what each side is shown — the tier, never the arithmetic');
+
+const { data: profRows, error: profErr } = await customer.rpc('runner_public_profile', { p_runner_id: runnerRow.id });
+const prof = (profRows ?? [])[0] ?? null;
+if (prof?.tier_code && prof?.tier_label && typeof prof?.errands_done === 'number') {
+  ok(`the customer sees their runner as ${prof.tier_label} — ${prof.rating}★ over ${prof.total_reviews} reviews, ${prof.errands_done} errands settled`);
+} else no('runner_public_profile returned nothing usable: ' + (errMsg(profErr) || JSON.stringify(prof)));
+
+/* 🔴 SECURITY DEFINER BYPASSES COLUMN GRANTS. runner_public_profile runs as the table owner, so
+   the withheld provider coordinates would come straight back if it had returned the composite row
+   instead of named scalars. This is the check that would catch that regression. */
+const leaked = Object.keys(prof ?? {}).filter((k) => /lat|lng|longitude|latitude|geo|phone|email|address|weight|floor_price/i.test(k));
+if (leaked.length === 0) ok('and it carries no coordinates, no phone, no address and no weight');
+else no('🔴 runner_public_profile leaks: ' + leaked.join(', '));
+
+const { data: myDims, error: mdErr } = await runner.rpc('my_errand_dimensions');
+if ((myDims ?? []).length > 0) {
+  const keys = Object.keys(myDims[0]);
+  ok(`the runner sees their own breakdown across ${myDims.length} dimension(s): ${myDims.map((d) => `${d.label} ${d.avg_score}`).join(', ')}`);
+  if (!keys.includes('weight')) ok('the breakdown returns averages and counts, and no weight');
+  else no('🔴 my_errand_dimensions returns the weights');
+} else no('the runner got no dimension breakdown after being rated: ' + errMsg(mdErr));
+
+const { data: custDims } = await customer.rpc('my_errand_dimensions');
+if ((custDims ?? []).length === 0) ok('a customer gets an empty breakdown — it cannot be turned on a rival');
+else no(`🔴 a non-runner read ${(custDims ?? []).length} dimension rows`);
+
+const { data: ladder, error: ladderErr } = await anon
+  .from('runner_tier_levels').select('code, label, min_errands, min_trust, goods_limit').order('rank');
+if (!ladderErr && (ladder ?? []).length === 5 && ladder.some((t) => t.goods_limit === null)) {
+  ok(`the ladder is public and complete signed out: ${ladder.map((t) => t.label).join(' → ')}, topping out uncapped`);
+} else no('the tier ladder is not publicly readable: ' + (errMsg(ladderErr) || `${(ladder ?? []).length} rows`));
 
 } catch (e) {
   no('aborted: ' + errMsg(e));

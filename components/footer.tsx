@@ -35,6 +35,9 @@ const popularServices = [
 const company = [
   { label: 'About Us', soon: true },
   { label: 'How It Works', href: '/how-it-works' },
+  // A real destination, so it belongs here rather than under a "Soon" chip. It is also the page
+  // /services/saathi, the runner feed and every rating form point at, so it has to exist publicly.
+  { label: 'How Trust Works', href: '/trust' },
   { label: 'Careers', soon: true },
   { label: 'Press & Media', soon: true },
 ];
