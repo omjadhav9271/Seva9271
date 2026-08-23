@@ -1000,7 +1000,12 @@ needed all of it written again, and would have *been* the second reputation syst
   page, readable **signed out** — which is most of its job, since it answers "what will I be judged
   on" for somebody deciding whether to sign up at all. It renders the dimensions and the ladder
   from the DB rather than restating them, so the public promise cannot drift from the actual
-  question. `runner_public_profile` returns **named scalars, never the `service_providers` row** —
+  question. **`/trust` is the first non-`/auth` route on AuthGate's public list** — the whole site
+  has sat behind a session since `e38b491`, and shipping the page without that change left it
+  perfect and unreachable, which only a signed-OUT browser probe could catch. Two consequences,
+  both deliberate: the footer link carries a `public` flag so it survives the signed-out filter
+  that drops every other (gated, bouncing) link, and the page's own CTAs become *Join Seva* /
+  *Sign in* when there is no session, rather than pointing at gated routes. `runner_public_profile` returns **named scalars, never the `service_providers` row** —
   a SECURITY DEFINER function bypasses column grants, so returning the composite would have handed
   back the coordinates a whole earlier migration withheld.
 

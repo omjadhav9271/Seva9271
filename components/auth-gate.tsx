@@ -24,8 +24,16 @@ import { useAuth } from '@/lib/auth-context';
    it. Gating that route would redirect first, and since AuthGate's `?next=` carries only pathname
    and search, the fragment — the token itself — would be thrown away. Worse, an EXPIRED link would
    bounce to sign-in with no explanation, when the whole point of that page is to say "this link is
-   dead, here is a fresh one". */
-const PUBLIC_ROUTES = ['/auth/signin', '/auth/signup', '/auth/forgot-password', '/auth/reset-password'];
+   dead, here is a fresh one".
+
+   /trust is public for the same shape of reason. It answers "what will I be judged on, and what
+   does it take to be trusted with ₹3,000 of a stranger's money" — a question asked by somebody
+   deciding whether to sign up AT ALL, which is most of that page's audience. Gating it makes the
+   anon SELECT grant on the dimension labels (20260901120000) pointless: the data is public and the
+   door is shut. It carries no PII and no per-user state; it reads two tables that are anon-readable
+   on purpose, and the reputation WEIGHTS are withheld from every client role, signed in or not. */
+const PUBLIC_ROUTES = ['/auth/signin', '/auth/signup', '/auth/forgot-password', '/auth/reset-password',
+                       '/trust'];
 
 const isPublic = (pathname: string) =>
   PUBLIC_ROUTES.some((route) => pathname === route || pathname.startsWith(route + '/'));

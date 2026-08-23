@@ -32,26 +32,27 @@ const popularServices = [
 
 // 'Become a Provider' is split out rather than filtered by label — a string comparison against
 // display copy silently stops working the day someone rewords the link.
-const company = [
+const company: FooterLink[] = [
   { label: 'About Us', soon: true },
   { label: 'How It Works', href: '/how-it-works' },
-  // A real destination, so it belongs here rather than under a "Soon" chip. It is also the page
-  // /services/saathi, the runner feed and every rating form point at, so it has to exist publicly.
-  { label: 'How Trust Works', href: '/trust' },
+  /* A real destination, so it belongs here rather than under a "Soon" chip — and `public` because
+     /trust is on AuthGate's list, so unlike every other link in this footer it still WORKS with no
+     session. That flag is why it survives the signed-out filter below. */
+  { label: 'How Trust Works', href: '/trust', public: true },
   { label: 'Careers', soon: true },
   { label: 'Press & Media', soon: true },
 ];
 
-const becomeProvider = { label: 'Become a Provider', href: '/become-provider' };
+const becomeProvider: FooterLink = { label: 'Become a Provider', href: '/become-provider' };
 
-const support = [
+const support: FooterLink[] = [
   { label: 'Help Center', soon: true },
   { label: 'Safety Guidelines', soon: true },
   { label: 'Privacy Policy', soon: true },
   { label: 'Terms of Service', soon: true },
 ];
 
-type FooterLink = { label: string; href?: string; soon?: boolean };
+type FooterLink = { label: string; href?: string; soon?: boolean; public?: boolean };
 
 function FooterItem({ item }: { item: FooterLink }) {
   if (item.href) {
@@ -79,12 +80,13 @@ export default function Footer() {
      from. Same rule as the navbar: drop them rather than signpost dishonestly.
 
      What survives is everything that is still TRUE without an account: who we are, where we are,
-     how to contact us, and the "Soon" entries — which are already plain text with a chip, not
-     links, so they promise nothing they can't deliver. */
+     how to contact us, the "Soon" entries — which are already plain text with a chip, not links,
+     so they promise nothing they can't deliver — and any link explicitly marked `public`, which
+     means AuthGate lets it through and it will render rather than bounce. */
   const signedOut = !user;
   // Insert it where it has always been (third), so the ordering doesn't shuffle for everyone else.
   const companyLinks = (isAdmin ? company : [...company.slice(0, 2), becomeProvider, ...company.slice(2)])
-    .filter((c) => !signedOut || !c.href);
+    .filter((c) => !signedOut || !c.href || c.public);
 
   return (
     <footer style={{ backgroundColor: '#0d1b4b' }}>

@@ -24,6 +24,7 @@ import Link from 'next/link';
 import {
   ShieldCheck, Star, TrendingUp, Lock, Users, Scale, EyeOff, ArrowRight, Wallet,
 } from 'lucide-react';
+import { useAuth } from '@/lib/auth-context';
 import {
   fetchReviewDimensions, fetchTierLadder, rupees, tierStyle,
   type ReviewDimension, type TierLevel,
@@ -45,6 +46,11 @@ const RULES: [string, string][] = [
 ];
 
 export default function TrustPage() {
+  /* This is the one page AuthGate lets through, so it is the one page whose links have to think
+     about it. Sending a signed-out reader to /services/saathi would bounce them straight back to
+     sign-in — the dishonest signposting the navbar and footer already refuse to do. Signed out the
+     invitation is to join; signed in it is to act. */
+  const { user } = useAuth();
   const [dims, setDims] = useState<ReviewDimension[]>([]);
   const [ladder, setLadder] = useState<TierLevel[]>([]);
 
@@ -243,14 +249,17 @@ export default function TrustPage() {
         </section>
 
         <div className="flex flex-wrap gap-4 justify-center pt-4">
-          <Link href="/services/saathi" className="saffron-btn rounded-xl px-6 py-3 font-semibold text-sm">
-            Post an errand
+          <Link
+            href={user ? '/services/saathi' : '/auth/signup'}
+            className="saffron-btn rounded-xl px-6 py-3 font-semibold text-sm"
+          >
+            {user ? 'Post an errand' : 'Join Seva'}
           </Link>
           <Link
-            href="/become-provider"
+            href={user ? '/become-provider' : '/auth/signin'}
             className="inline-flex items-center gap-2 border border-[#138808]/50 text-[#138808] hover:bg-[#138808]/10 rounded-xl px-6 py-3 font-semibold text-sm transition-all"
           >
-            Run errands <ArrowRight className="w-4 h-4" />
+            {user ? 'Run errands' : 'Sign in'} <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
       </div>

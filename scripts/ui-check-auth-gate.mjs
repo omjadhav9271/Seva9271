@@ -49,7 +49,7 @@ const SERVICE_KEY = envVar('SUPABASE_SERVICE_ROLE_KEY');
 // The public list, mirrored from components/auth-gate.tsx. Deliberately duplicated rather than
 // imported: this check exists to catch the gate changing, and a check that reads its expectation
 // out of the thing under test cannot fail.
-const PUBLIC = ['/auth/signin', '/auth/signup', '/auth/forgot-password', '/auth/reset-password'];
+const PUBLIC = ['/auth/signin', '/auth/signup', '/auth/forgot-password', '/auth/reset-password', '/trust'];
 const GATED = ['/', '/providers', '/services', '/how-it-works', '/become-provider',
   '/bookings', '/wallet', '/profile', '/notifications', '/admin'];
 
@@ -425,8 +425,13 @@ try {
     else no('the footer email is not a mailto: link: ' + foot.links.join(' '));
     /* "Based in" disambiguates whose location the pin means — unlabelled, a visitor in Pune reads
        it as the site guessing at THEIR location, which is what the deleted navbar chip pretended. */
-    if (/Based in Mumbai/i.test(foot.text)) ok('…and the footer location says whose it is ("Based in Mumbai")');
-    else no('the footer location line is unlabelled again: ' + (foot.text.match(/Mumbai[^\n·]*/) ?? ['(absent)'])[0]);
+    /* The CITY moved to Bengaluru in d8466f2 ("Bengaluru leads the launch"); what this assertion
+       is actually about is the LABEL, so it matches "Based in <somewhere>" rather than one city and
+       would have survived that commit. Pinning the copy is how a check reports a deliberate change
+       as a regression — this one did, for three commits. */
+    const based = foot.text.match(/Based in .+/);   // `.` stops at the newline — no escape needed
+    if (based) ok(`…and the footer location says whose it is ("${based[0]}")`);
+    else no('the footer location line is unlabelled again — no "Based in" anywhere in the footer');
 
     // "Forgot password?" spent a release as a dead "Soon" chip because the route did not exist.
     // It is a real link again, and the sweep above has already proved the destination is public.
@@ -486,9 +491,17 @@ try {
     const at = await here();
     if (rendered && at === '/') ok('/ renders the homepage for a signed-in customer');
     else no(`/ did not render signed in — at ${at}`);
-    const h2 = await evaluate(`(() => { const h = document.querySelector('main h2'); return h ? h.innerText.replace(/\\s+/g, ' ') : ''; })()`);
-    if (/Trusted Service/i.test(h2)) ok(`…with its real hero: "${h2}"`);
-    else no('the homepage rendered something other than its hero: ' + h2.slice(0, 60));
+    /* 2adb86e replaced the logged-out acquisition hero ("Trusted Service Providers…") with a
+       signed-in home that answers what the member owes and what they can get. The property worth
+       asserting was never the slogan — it is that / renders its OWN content rather than a shell,
+       so this requires a heading and some substance beneath it. */
+    const home = await evaluate(`(() => {
+      const m = document.querySelector('main');
+      const h = m && m.querySelector('h1, h2');
+      return { heading: h ? h.innerText.trim() : '', length: m ? m.innerText.length : 0 };
+    })()`);
+    if (home.heading && home.length > 200) ok(`…with real content under its own heading: "${home.heading}"`);
+    else no(`the homepage rendered a shell: heading "${home.heading}", ${home.length} chars`);
 
     // Same precondition as signed out: the nav links derive from `user`, so mid-restore there are
     // legitimately none and asserting early reads that as four missing links.
@@ -499,11 +512,23 @@ try {
     if (!/Mumbai, MH/i.test(navText)) ok('the dead location chip is gone for signed-in users too');
     else no('the signed-in navbar still shows the location chip: ' + navText.slice(0, 80));
     const nav = await evaluate(`[...document.querySelectorAll('nav a[href]')].map(a => a.getAttribute('href'))`);
-    for (const link of ['/services', '/providers', '/how-it-works', '/become-provider']) {
+    for (const link of ['/services', '/providers', '/become-provider']) {
       if (nav.includes(link)) ok(`the navbar offers ${link} again`);
       else no(`the navbar is missing ${link} for a signed-in customer`);
     }
-    const foot = await evaluate(`document.querySelector('footer').innerText`);
+    const footEl = await evaluate(`(() => {
+      const f = document.querySelector('footer');
+      return { text: f.innerText, links: [...f.querySelectorAll('a[href]')].map(a => a.getAttribute('href')) };
+    })()`);
+    /* 2adb86e dropped /how-it-works from the NAVBAR — the signed-in nav is the surfaces a member
+       works in, not an explainer they have already read. Asserting its absence alone would pass
+       just as well if the page had been deleted, so the pair is the check: gone from the nav,
+       still reachable from the footer. */
+    if (!nav.includes('/how-it-works')) ok('/how-it-works is no longer in the signed-in navbar');
+    else no('the navbar signposts /how-it-works again');
+    if (footEl.links.includes('/how-it-works')) ok('…but is still reachable from the footer');
+    else no('/how-it-works is in neither the navbar nor the footer — it is unreachable');
+    const foot = footEl.text;
     if (/Popular Services/i.test(foot)) ok('the footer\'s Popular Services column is back');
     else no('the footer is still in its signed-out shape for a signed-in customer');
 

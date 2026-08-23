@@ -19,6 +19,13 @@
        reloading.
     4. NO CHECKOUT. Saathi's whole point is that Seva never holds the money. A Pay button appearing
        on an errand page would be the tax posture changing by accident.
+    5. THE FORMULA STAYS OFF THE SCREEN (Phase 3). `errand_review_dimensions.weight` has no SELECT
+       grant, so no client CAN render it — but "cannot" is what the last three bugs were, and a
+       weight could still reach the page through a serialised props blob, a title attribute or a
+       hardcoded fallback somebody wrote when the query looked empty. So every Phase-3 section
+       sweeps the WHOLE DOCUMENT for the weight values, not the rendered text.
+    6. /trust MUST RENDER SIGNED OUT. That is the entire point of the anon grant, and it is
+       invisible to a check that happens to still hold a session — the page would look identical.
 
   Usage — credentials come from .env.local (see .env.example):
     node scripts/ui-check-saathi.mjs
@@ -123,7 +130,17 @@ async function goto(path, marker, label) {
     { label: `${path} to get past the auth gate`, timeout: 45000 });
   const body = await evaluate('document.body.innerText');
   if (/This page could not be found/.test(body)) throw new Error(`${path} rendered a 404`);
-  if (marker) await waitFor(marker, { label: label ?? `${path} to render`, timeout: 45000 });
+  if (marker) {
+    /* A marker timeout must say what the page ACTUALLY showed. "Timed out waiting for the runner
+       dashboard" is indistinguishable between a broken page, a slow fetch and a probe looking for
+       the wrong string — and the third is the likeliest. Printing the first lines of `main` turns
+       a guess into a reading. */
+    try { await waitFor(marker, { label: label ?? `${path} to render`, timeout: 45000 }); }
+    catch (e) {
+      const saw = (await mainText()).replace(/\s+/g, ' ').slice(0, 240);
+      throw new Error(`${e.message} — ${path} rendered instead: "${saw}"`);
+    }
+  }
 }
 
 // ---------------------------------------------------------------- run
@@ -368,6 +385,211 @@ try {
   /seva.{0,20}fee|charged to the runner/i.test(runnerView) || /₹/.test(runnerView)
     ? ok('the money is stated as an amount to settle between the two of them')
     : sk('the money block was not on screen to read');
+
+  // ─────────────────────────────────────────── (f) /trust is readable SIGNED OUT
+  console.log('\n[f) the public trust page — read before anyone signs up]');
+  /* 🔴 SIGNED OUT IS THE WHOLE POINT, so the session is destroyed rather than merely navigated
+     away from. Most of this page's readers have not joined: it answers "what will I be judged on"
+     for somebody deciding whether to become a runner at all. Checking it while signed in would
+     pass identically whether or not the anon grant exists — which is the only thing under test. */
+  await evaluate('localStorage.clear()').catch(() => {});
+  await send('Page.navigate', { url: `${APP}/trust` });
+  await waitFor(`(() => { const h = document.querySelector('main h1'); return !!h && /how trust works/i.test(h.innerText); })()`,
+    { label: '/trust to render signed out', timeout: 45000 });
+  /* 🔴 THE HEADING IS STATIC; THE DIMENSIONS AND THE LADDER ARE FETCHED. Snapshotting once the h1
+     is up reads the page before either query lands and reports "0/8 dimensions" about a page that
+     renders all eight a moment later — which is what the first run of this section did. Wait for
+     the DB-driven content specifically, and let the assertions below report a genuine absence. */
+  await waitFor(`document.querySelector('main').innerText.includes('Honesty with money')`,
+    { label: 'the dimensions to arrive from the DB (anon read)', timeout: 30000 }).catch(() => {});
+  /* ⚠️ CASE-INSENSITIVE, ALWAYS. The tier badges carry Tailwind `uppercase`, so innerText reads
+     back "PLATINUM" and a `.includes('Platinum')` times out against a ladder that is rendering
+     perfectly — which is exactly what the previous run reported as "the ladder is incomplete". */
+  await waitFor(`/platinum/i.test(document.querySelector('main').innerText)`,
+    { label: 'the tier ladder to arrive from the DB (anon read)', timeout: 30000 }).catch(() => {});
+  const stillSignedOut = await evaluate(SESSION);
+  stillSignedOut
+    ? no('the page only rendered because a session came back — this proves nothing about anon')
+    : ok('🔴 /trust renders with NO session — the page a prospective runner can actually read');
+
+  const trust = await mainText();
+  const dimsOnPage = ['Honesty with money', 'Care', 'Speed', 'Communication',
+                      'Reachable', 'Clear instructions', 'Paid fairly', 'Respect']
+    .filter((d) => trust.includes(d));
+  dimsOnPage.length === 8
+    ? ok(`all 8 dimensions are named, both directions (${dimsOnPage.length}/8) — read out of the DB, not restated`)
+    : no(`only ${dimsOnPage.length}/8 dimensions rendered: missing ${['Honesty with money','Care','Speed','Communication','Reachable','Clear instructions','Paid fairly','Respect'].filter(d => !trust.includes(d)).join(', ')}`);
+  /Did they charge you what the bill said/i.test(trust)
+    ? ok('and each carries its QUESTION, not just a noun')
+    : no('the dimension help text did not render');
+
+  const rungs = ['New', 'Bronze', 'Silver', 'Gold', 'Platinum']
+    .filter((t) => new RegExp(t, 'i').test(trust));
+  rungs.length === 5 && /₹300/.test(trust) && /₹8,000/.test(trust) && /no limit/i.test(trust)
+    ? ok('the whole ladder is on screen with its limits — ₹300 through uncapped')
+    : no(`the ladder is incomplete: ${rungs.join(', ')}`);
+  /nothing to buy have no limit/i.test(trust)
+    ? ok('the goods-free exemption is stated where a new runner will read it')
+    : no('the goods-free exemption is not explained on /trust');
+
+  /* 🔴 THE WEIGHTS MUST NOT BE ANYWHERE IN THE DOCUMENT. Not the rendered text — the DOCUMENT.
+     A weight leaking through a title attribute, a data-* attribute or a serialised props blob is
+     still published. The DB withholds the column, so this should be impossible; the check exists
+     because "impossible" is what the last three bugs were. */
+  const trustHtml = await wholeDocument();
+  const weightLeaks = ['0.40', '0.25', '0.20', '0.15', '0.30']
+    .filter((w) => trustHtml.includes(w));
+  weightLeaks.length === 0
+    ? ok('🔴 no dimension weight appears anywhere in the document — not in text, attributes or props')
+    : no('🔴 a weight is present in the page source: ' + weightLeaks.join(', '));
+  /formula behind the number is ours/i.test(trust)
+    ? ok('and the page says plainly that it is withholding it, and why')
+    : sk('the "what we don\'t publish" section did not render');
+
+  // ─────────────────────────────────── (g) the rating form explains itself
+  console.log('\n[g) rating at the point of rating — the questions, never the arithmetic]');
+  /* A settled errand is built as DATA, not driven through the UI: sections (c)–(e) already proved
+     the flow, and re-running it here would spend two minutes to reach a state the database can
+     simply be told about. What CANNOT be built as data is what the screen does with it. */
+  const { data: done } = await service.from('errands').insert({
+    customer_id: customerUser.id, runner_id: runnerRow.id, category_id: saathi.id,
+    title: 'Collect a parcel from the depot', description: 'Settled fixture for the rating form.',
+    errand_fee: 120, goods_estimate: 0, final_goods_cost: 0, status: 'settled',
+    pickup_address: 'Rating fixture address', pickup_pincode: '400064',
+    pickup_lat: Number(runnerRow.latitude) + 0.01, pickup_lng: Number(runnerRow.longitude),
+    accepted_at: new Date(Date.now() - 7200e3).toISOString(),
+    completed_at: new Date(Date.now() - 3600e3).toISOString(),
+  }).select('id').maybeSingle();
+  if (!done) throw new Error('could not build the settled errand fixture');
+  madeErrands.push(done.id);
+
+  await signInAs(customer.email, customer.password, 'the customer');
+  await goto(`/services/saathi/${done.id}`, `document.querySelector('main').innerText.includes('Rate your runner')`,
+    'the rating form on a settled errand');
+
+  const form = await evaluate(`(() => {
+    const main = document.querySelector('main');
+    const labels = [...main.querySelectorAll('label')].map(l => l.innerText.trim());
+    const groups = [...main.querySelectorAll('[role=group]')];
+    return {
+      text: main.innerText,
+      groups: groups.length,
+      starsPerGroup: groups.map(g => g.querySelectorAll('button').length),
+      labels,
+      overall: /overall/i.test(main.innerText),
+      submitDisabled: [...main.querySelectorAll('button')].some(b => /rate all|submit rating/i.test(b.innerText) && b.disabled),
+    };
+  })()`);
+
+  form.groups === 4 && form.starsPerGroup.every((n) => n === 5)
+    ? ok('four dimensions, five stars each — the customer\'s side of the form')
+    : no(`the form has ${form.groups} groups: ${JSON.stringify(form.starsPerGroup)}`);
+  /Did they charge you what the bill said/i.test(form.text) && /Did it take about as long/i.test(form.text)
+    ? ok('🔴 every dimension is explained AT the point of rating, in a question a person can answer')
+    : no('the dimensions are named but not explained on the form');
+  !form.overall
+    ? ok('🔴 there is NO overall-score control — the star is computed from these, never typed')
+    : no('🔴 an "overall" field exists — it could disagree with its own components');
+  form.submitDisabled
+    ? ok('and submit is refused until all four are answered (the RPC refuses a partial anyway)')
+    : no('the form offers to submit an unanswered rating');
+
+  const formHtml = await wholeDocument();
+  const formLeaks = ['0.40', '0.25', '0.20', '0.15'].filter((w) => formHtml.includes(w));
+  formLeaks.length === 0
+    ? ok('🔴 the rating form carries no weights either — the DB withholds the column, so it cannot')
+    : no('🔴 a weight reached the rating form: ' + formLeaks.join(', '));
+
+  // ─────────────────────────────────── (h) submitting, and the one-sided reveal
+  console.log('\n[h) 🔴 the reveal is one-sided until both have written]');
+  await evaluate(`(() => {
+    for (const g of document.querySelectorAll('main [role=group]')) {
+      const stars = [...g.querySelectorAll('button')];
+      stars[3]?.click();   // 4 of 5, on every dimension
+    }
+    return true;
+  })()`);
+  await sleep(600);
+  const submitted = await evaluate(`(() => {
+    const b = [...document.querySelectorAll('main button')].find(x => /submit rating/i.test(x.innerText));
+    if (b && !b.disabled) { b.click(); return true; } return false;
+  })()`);
+  submitted ? ok('the form accepted four answers and enabled submit') : no('submit never became available');
+
+  await waitFor(`document.querySelector('main').innerText.includes('Ratings')`,
+    { label: 'the ratings section after submitting', timeout: 30000 });
+  const afterCustomer = await mainText();
+  /isn.t shown yet|unlock/i.test(afterCustomer)
+    ? ok('🔴 the customer is told the runner\'s rating is NOT SHOWN YET — never "they haven\'t rated you"')
+    : no('the un-revealed counterpart is described wrongly, or not at all: ' + afterCustomer.slice(-200));
+  !/Clear instructions|Reachable/i.test(afterCustomer)
+    ? ok('and none of the runner\'s answers are on screen — the reveal really is withheld')
+    : no('🔴 the runner\'s dimensions leaked before reciprocation');
+  /What you said/i.test(afterCustomer)
+    ? ok('their own rating is shown back to them, so they know what they wrote')
+    : no('the customer cannot see their own submitted rating');
+
+  // ─────────────────────────────────── (i) the runner's side of the same errand
+  console.log('\n[i) the runner: their own breakdown, and the customer\'s view of them]');
+  await signInAs(provider.email, provider.password, 'the runner');
+  await goto(`/services/saathi/${done.id}`, `document.querySelector('main').innerText.includes('Rate your customer')`,
+    'the runner\'s rating form');
+  const runnerForm = await mainText();
+  /Could you reach them|Did you know what to do/i.test(runnerForm)
+    ? ok('🔴 the runner is asked about the CUSTOMER — different questions, bidirectional by design')
+    : no('the runner\'s form asks the customer\'s questions');
+  !/Rate your runner/i.test(runnerForm)
+    ? ok('and is not offered the customer\'s form as well')
+    : no('both forms rendered for one person');
+
+  await goto('/services/saathi/runner',
+    `/errands near you/i.test(document.querySelector('main').innerText)`,
+    'the runner dashboard');
+  const dash = await mainText();
+  /What customers rate you on/i.test(dash)
+    ? ok('the dashboard shows the runner their own per-dimension breakdown')
+    : no('the dimension breakdown is missing from the runner dashboard');
+  /Honesty with money/i.test(dash)
+    ? ok('named by dimension, so a weak one is legible rather than buried in one number')
+    : no('the breakdown rendered without dimension names');
+  /errands settled/i.test(dash) && /(New|Bronze|Silver|Gold|Platinum) runner/i.test(dash)
+    ? ok('alongside the tier and the count that earns the next one')
+    : no('the tier card lost its tier or its count');
+  /How trust works/i.test(dash)
+    ? ok('and links to /trust, so the rules are one click from the ladder')
+    : no('no route from the dashboard to the public explanation');
+
+  const dashHtml = await wholeDocument();
+  const dashLeaks = ['0.40', '0.25', '0.15'].filter((w) => dashHtml.includes(w));
+  dashLeaks.length === 0
+    ? ok('🔴 and the breakdown carries no weights — averages and counts only')
+    : no('🔴 a weight reached the runner dashboard: ' + dashLeaks.join(', '));
+
+  // ─────────────────────────────────── (j) what the CUSTOMER sees about the runner
+  console.log('\n[j) the runner\'s record, as the customer sees it]');
+  await signInAs(customer.email, customer.password, 'the customer');
+  await goto(`/services/saathi/${done.id}`, `document.querySelector('main').innerText.includes('Your runner')`,
+    'the runner card on the customer\'s view');
+  const card = await evaluate(`(() => {
+    const main = document.querySelector('main');
+    const h = [...main.querySelectorAll('h2')].find(x => /your runner/i.test(x.innerText));
+    const sec = h && h.closest('section');
+    return sec ? sec.innerText : null;
+  })()`);
+  if (!card) { no('the runner card did not render for the customer'); }
+  else {
+    /(New|Bronze|Silver|Gold|Platinum) runner/i.test(card)
+      ? ok('the customer sees the runner\'s TIER — the gate is common knowledge on both sides')
+      : no('no tier badge on the runner card: ' + card.replace(/\n/g, ' | '));
+    /review/i.test(card) && /errands settled/i.test(card)
+      ? ok('with the star, the review count and the errands behind it')
+      : no('the runner card is missing the record behind the badge');
+  }
+  const custHtml = await wholeDocument();
+  const custLeaks = ['0.40', '0.25', '0.20', '0.15'].filter((w) => custHtml.includes(w));
+  custLeaks.length === 0
+    ? ok('🔴 no weights on the customer\'s side either')
+    : no('🔴 a weight reached the customer view: ' + custLeaks.join(', '));
 
 } catch (e) {
   no('aborted: ' + (e?.message ?? e));
