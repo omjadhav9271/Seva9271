@@ -1043,6 +1043,29 @@ to be a mean, the one-sided reveal, and both parties' review terms rising in the
 `verify-step6` (26) and `verify-step7` (31) re-run green — the recursion fix restores booking
 review reads. `npm run typecheck` and `npm run build` pass.
 
+**Conformance audit against the build spec (2026-08-24).** Checked item by item, not from memory:
+the ladder matches the spec's table exactly (0/5/25/75/200 errands, 0/3.5/3.8/4.2/4.4 trust,
+₹300/1k/3k/8k/uncapped), the runner dimensions carry exactly the specified weights
+(honesty .40 / care .25 / speed .20 / communication .15), and "New = verified" holds by
+construction — `review_provider_application` sets `is_verified = (p_decision='approve')`, and 0 of
+1,085 approved rows are unverified. Two conformance gaps were found and fixed: the runner's trust
+score was rendered only INSIDE the progress-to-next sentence, so a Platinum runner — the one person
+who has earned it — never saw their score; and the customer's runner card led with the review star
+average while the ladder states its floors in TRUST SCORE, so a 4.4★ beside a "New" badge read as a
+contradiction. Both now show the trust score explicitly.
+
+**⏸️ NOT BUILT — "a low-trust customer is deprioritised."** The spec's bidirectional bullet has two
+halves and only one is done. The runner rates the customer, that review feeds the customer's
+reputation through the same engine, and the customer's score is recomputed at settle and nightly —
+but **nothing consumes it**. `dispatch_errand_wave` filters and orders on runner signals only
+(`trust_tier`, `reputation_score`, distance); the customer appears in that query once, to stop
+people being offered their own errand. So a customer with a bad record is dispatched exactly like
+anyone else. Deliberately left for a decision rather than guessed at: deprioritising demand is not
+symmetric with gating supply — the obvious implementations (delay the first wave, shrink the radius,
+withhold from the top tier) all reduce a paying customer's chance of being served at all, which is
+a different kind of penalty from "you may not hold ₹3,000 yet", and it interacts with the
+"restrict the money, not the work" principle recorded above.
+
 **Known, not fixed here:** `verify-step7`'s customer-ops assertion still fails on accumulated
 dispute data (pre-existing, documented above), and the `reputation_snapshots` growth question
 stands.

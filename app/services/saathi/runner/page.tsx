@@ -171,9 +171,23 @@ export default function RunnerFeedPage() {
                     <span className="text-gray-500">Errands with nothing to buy have no limit at all.</span>
                   </p>
                 </div>
-                <div className="text-right">
-                  <p className="text-2xl font-black text-white">{tier.errands_done}</p>
-                  <p className="text-xs text-gray-500">errands settled</p>
+                {/* Both halves of the two-track system, side by side and always — the count that
+                    moves the ladder and the score that gates it.
+
+                    🔴 The score used to appear ONLY inside the progress-to-next sentence below,
+                    which is rendered only when there IS a next rung. So a Platinum runner — the
+                    one person who has earned the number — was the one person never shown it. The
+                    spec asks the dashboard for tier + score + progress + breakdown; three of those
+                    were conditional on not being finished. */}
+                <div className="flex items-center gap-6 text-right">
+                  <div>
+                    <p className="text-2xl font-black text-white">{Number(tier.trust).toFixed(2)}</p>
+                    <p className="text-xs text-gray-500">trust score</p>
+                  </div>
+                  <div>
+                    <p className="text-2xl font-black text-white">{tier.errands_done}</p>
+                    <p className="text-xs text-gray-500">errands settled</p>
+                  </div>
                 </div>
               </div>
 
@@ -186,8 +200,8 @@ export default function RunnerFeedPage() {
                       ? `${tier.errands_to_next} more errand${tier.errands_to_next === 1 ? '' : 's'}`
                       : 'no more errands'}
                     {Number(tier.trust_to_next) > 0
-                      ? ` and a trust score ${tier.trust_to_next} higher (you are at ${tier.trust}).`
-                      : `. Your trust score of ${tier.trust} already qualifies.`}
+                      ? ` and ${tier.trust_to_next} more on your trust score.`
+                      : `. Your trust score already qualifies.`}
                   </p>
                 </div>
               )}

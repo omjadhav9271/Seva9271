@@ -196,7 +196,19 @@ export default function ErrandPage() {
                 </span>
                 {runner.city && <p className="text-xs text-gray-500 mt-2">{runner.city}</p>}
               </div>
-              <div className="flex items-center gap-6 text-right">
+              {/* 🔴 THE TRUST SCORE LEADS, not the star average, and the difference is not
+                  cosmetic. The ladder on /trust states its floors in trust-score terms ("Silver:
+                  score at least 3.8"), so showing a 4.4★ review average beside a "New" badge
+                  reads as a contradiction — the two numbers are different things and only one of
+                  them is what the tier was measured against. The star stays, because how many
+                  people said so is real evidence; it just stops being the headline. */}
+              <div className="flex items-center gap-5 text-right">
+                <div>
+                  <p className="text-xl font-black text-white">
+                    {Number(runner.trust_score) > 0 ? Number(runner.trust_score).toFixed(2) : '—'}
+                  </p>
+                  <p className="text-xs text-gray-500">trust score</p>
+                </div>
                 <div>
                   <p className="text-xl font-black text-white inline-flex items-center gap-1.5">
                     <Star className="w-4 h-4 text-[#FF9933] fill-[#FF9933]" />

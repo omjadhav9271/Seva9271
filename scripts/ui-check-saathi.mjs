@@ -555,6 +555,12 @@ try {
   /errands settled/i.test(dash) && /(New|Bronze|Silver|Gold|Platinum) runner/i.test(dash)
     ? ok('alongside the tier and the count that earns the next one')
     : no('the tier card lost its tier or its count');
+  /* The spec asks the dashboard for tier + SCORE + progress + breakdown. The score used to live
+     only inside the progress-to-next sentence, so a Platinum runner never saw it — asserted
+     unconditionally here, because the conditional version is the bug. */
+  /trust score/i.test(dash)
+    ? ok('and the trust score itself, shown unconditionally — not only while there is a rung left')
+    : no('the runner cannot see their own trust score on the dashboard');
   /How trust works/i.test(dash)
     ? ok('and links to /trust, so the rules are one click from the ladder')
     : no('no route from the dashboard to the public explanation');
@@ -584,6 +590,12 @@ try {
     /review/i.test(card) && /errands settled/i.test(card)
       ? ok('with the star, the review count and the errands behind it')
       : no('the runner card is missing the record behind the badge');
+    /* The ladder's floors are written in TRUST SCORE, so that is the number that has to be on the
+       card beside the badge — a star average next to a tier it did not determine invites the
+       reader to conclude the badge is wrong. */
+    /trust score/i.test(card)
+      ? ok('and the trust score the tier was actually measured against')
+      : no('the customer sees a tier badge but not the score behind it');
   }
   const custHtml = await wholeDocument();
   const custLeaks = ['0.40', '0.25', '0.20', '0.15'].filter((w) => custHtml.includes(w));
