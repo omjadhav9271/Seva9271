@@ -212,13 +212,20 @@ export default function SaathiPage() {
                 placeholder="Flat 402, Sunrise Apartments, Malad West — near the Shell pump"
                 className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl px-4 py-3 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-[#FF9933]/50"
               />
-              <div className="mt-3 flex flex-wrap items-center gap-3">
-                <input
-                  value={pincode} onChange={(e) => setPincode(e.target.value)}
-                  inputMode="numeric" maxLength={6} placeholder="Pincode" aria-label="Pincode"
-                  className="w-32 bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl px-4 py-2.5 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-[#FF9933]/50"
-                />
-                <label className="inline-flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <div>
+                  <label htmlFor="errand-pincode" className="block text-sm font-medium text-gray-300 mb-1.5">
+                    Pincode
+                  </label>
+                  {/* aria-label is kept alongside the visible label: ui-check-saathi locates this
+                      field by it, and both read "Pincode" so there is nothing to conflict. */}
+                  <input
+                    id="errand-pincode" value={pincode} onChange={(e) => setPincode(e.target.value)}
+                    inputMode="numeric" maxLength={6} placeholder="400064" aria-label="Pincode"
+                    className="w-32 bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl px-4 py-2.5 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-[#FF9933]/50"
+                  />
+                </div>
+                <label className="inline-flex items-center gap-2 text-sm text-gray-400 cursor-pointer pb-2.5">
                   <input type="checkbox" checked={twoStop} onChange={(e) => setTwoStop(e.target.checked)} className="accent-[#FF9933]" />
                   It needs a second stop (A → B)
                 </label>
@@ -239,10 +246,13 @@ export default function SaathiPage() {
                   placeholder="Office reception, Nirlon Knowledge Park, Goregaon East"
                   className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl px-4 py-3 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-[#FF9933]/50"
                 />
+                <label htmlFor="errand-drop-pincode" className="block text-sm font-medium text-gray-300 mt-3 mb-1.5">
+                  Pincode
+                </label>
                 <input
-                  value={dropPincode} onChange={(e) => setDropPincode(e.target.value)}
-                  inputMode="numeric" maxLength={6} placeholder="Pincode" aria-label="Drop pincode"
-                  className="mt-3 w-32 bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl px-4 py-2.5 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-[#FF9933]/50"
+                  id="errand-drop-pincode" value={dropPincode} onChange={(e) => setDropPincode(e.target.value)}
+                  inputMode="numeric" maxLength={6} placeholder="400064" aria-label="Drop pincode"
+                  className="w-32 bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl px-4 py-2.5 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-[#FF9933]/50"
                 />
               </div>
             )}
