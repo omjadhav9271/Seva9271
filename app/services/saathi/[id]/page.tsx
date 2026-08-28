@@ -30,6 +30,7 @@ import {
   fetchErrand, fetchErrandLocation, fetchBids, fetchErrandEvents, fetchMyRunnerId,
   fetchErrandReviews, fetchReviewDimensions, fetchRunnerProfile,
   acceptErrandBid, startErrand, completeErrand, settleErrand, cancelErrand,
+  uploadErrandReceipt, errandReceiptSignedUrl, validateReceiptFile,
   ERRAND_STATUS, rupees, mapsLink, tierStyle, dimensionLabels, reviewComposite,
   type ErrandRow, type ErrandLocation, type FeeBid, type ErrandEvent,
   type ErrandReview as ErrandReviewRow, type ReviewDimension, type RunnerProfile,
@@ -51,6 +52,13 @@ export default function ErrandPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /* The completion form. This used to be a window.prompt(), which could not carry a file and
+     froze any automation that touched it — a tab-modal dialog blocks the page outright. */
+  const [completing, setCompleting] = useState(false);
+  const [finalCost, setFinalCost] = useState('');
+  const [receipt, setReceipt] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [billUrl, setBillUrl] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const [e, loc, b, ev, rv] = await Promise.all([
@@ -78,6 +86,14 @@ export default function ErrandPage() {
     if (!errand?.runner_id) { setRunner(null); return; }
     fetchRunnerProfile(errand.runner_id).then(setRunner);
   }, [errand?.runner_id]);
+
+  /* The bill, signed for whoever is looking. Minted here rather than inside the click handler:
+     after an await the browser no longer counts it as a user gesture and blocks the popup. The
+     storage policy decides whether a URL comes back at all — an outsider gets null. */
+  useEffect(() => {
+    if (!errand?.receipt_url) { setBillUrl(null); return; }
+    errandReceiptSignedUrl(errand.receipt_url).then(setBillUrl);
+  }, [errand?.receipt_url]);
 
   // Live: a counter-offer arriving, or the other side moving the errand on.
   useEffect(() => {
@@ -127,6 +143,25 @@ export default function ErrandPage() {
   const goods = errand.final_goods_cost ?? errand.goods_estimate ?? 0;
   const total = Number(goods) + Number(errand.errand_fee);
   const pendingBids = bids.filter((b) => b.status === 'pending');
+
+  /* Finish: upload the bill FIRST, then record the cost. In that order on purpose — if the upload
+     fails the errand stays in flight and can be retried, whereas completing first would close the
+     window the storage policy allows writes in and strand the receipt forever. */
+  const submitCompletion = async () => {
+    const n = Number(finalCost);
+    if (!Number.isFinite(n) || n < 0) { setError('That is not an amount.'); return; }
+    setError(null);
+    let path: string | null = null;
+    if (receipt) {
+      setUploading(true);
+      const up = await uploadErrandReceipt(errand.id, receipt);
+      setUploading(false);
+      if ('error' in up) { setError(up.error); return; }
+      path = up.path;
+    }
+    setCompleting(false);
+    await act(() => completeErrand(errand.id, n, path));
+  };
   const nav = location?.revealed
     ? mapsLink(location.pickup_address, location.pickup_lat, location.pickup_lng) : null;
 
@@ -311,8 +346,14 @@ export default function ErrandPage() {
             )}
           </dl>
           {errand.receipt_url && (
-            <p className="mt-4 text-xs text-gray-500 flex items-center gap-1.5">
+            <p className="mt-4 text-xs text-gray-500 flex items-center gap-1.5 flex-wrap">
               <Receipt className="w-3.5 h-3.5" /> The runner attached a bill.
+              {billUrl && (
+                <a href={billUrl} target="_blank" rel="noopener noreferrer"
+                  className="font-medium text-[#FF9933] hover:text-[#e8872e]">
+                  View it
+                </a>
+              )}
             </p>
           )}
         </section>
@@ -356,17 +397,12 @@ export default function ErrandPage() {
               </button>
             )}
 
-            {isRunner && ['accepted', 'in_progress'].includes(errand.status) && (
+            {isRunner && ['accepted', 'in_progress'].includes(errand.status) && !completing && (
               <button
                 onClick={() => {
-                  const raw = window.prompt(
-                    'What did the goods actually cost? Enter 0 if there was nothing to buy.',
-                    String(errand.goods_estimate ?? 0),
-                  );
-                  if (raw === null) return;
-                  const n = Number(raw);
-                  if (!Number.isFinite(n) || n < 0) { setError('That is not an amount.'); return; }
-                  act(() => completeErrand(errand.id, n));
+                  setFinalCost(String(errand.goods_estimate ?? 0));
+                  setReceipt(null);
+                  setCompleting(true);
                 }}
                 disabled={busy}
                 className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold border border-[#2a2a2a] text-white hover:border-emerald-500/50 transition-colors disabled:opacity-60"
@@ -390,6 +426,66 @@ export default function ErrandPage() {
               </button>
             )}
           </div>
+
+          {/* The bill. An inline form, not a dialog: it has to carry a FILE, and a window.prompt()
+              cannot — which is how receipt_url came to be scored but never writable. */}
+          {isRunner && completing && (
+            <div className="mt-4 rounded-xl border border-[#2a2a2a] bg-[#111111] p-4 space-y-4">
+              <div>
+                <label htmlFor="final-cost" className="block text-sm font-medium text-white mb-1.5">
+                  What did the goods actually cost?
+                </label>
+                <div className="relative max-w-xs">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm">₹</span>
+                  <input
+                    id="final-cost" type="number" min="0" step="0.01" value={finalCost}
+                    onChange={(e) => setFinalCost(e.target.value)}
+                    className="w-full rounded-xl border border-[#2a2a2a] bg-[#0d0d0d] pl-7 pr-3 py-2.5 text-white text-sm focus:outline-none focus:border-[#FF9933]"
+                  />
+                </div>
+                <p className="mt-1.5 text-xs text-gray-500">Enter 0 if there was nothing to buy.</p>
+              </div>
+
+              <div>
+                <label htmlFor="receipt-file" className="block text-sm font-medium text-white mb-1.5">
+                  A photo of the bill
+                </label>
+                <input
+                  id="receipt-file" type="file" accept="image/*,application/pdf"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] ?? null;
+                    const bad = f ? validateReceiptFile(f) : null;
+                    if (bad) { setError(bad); setReceipt(null); return; }
+                    setError(null); setReceipt(f);
+                  }}
+                  className="block w-full text-sm text-gray-400 file:mr-3 file:rounded-lg file:border-0 file:bg-[#2a2a2a] file:px-3 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-[#333333]"
+                />
+                <p className="mt-1.5 text-xs text-gray-500 flex items-start gap-1.5">
+                  <Receipt className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-teal-400" />
+                  {Number(finalCost) > 0
+                    ? 'Your customer sees this bill. Finishing a shopping errand without one lowers your trust score — it is the only proof of what their money bought.'
+                    : 'Nothing bought, so no bill is needed and none is expected of you.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-3">
+                <button onClick={submitCompletion} disabled={busy || uploading}
+                  className="inline-flex items-center gap-2 saffron-btn rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-60">
+                  {busy || uploading
+                    ? <Loader2 className="w-4 h-4 animate-spin" />
+                    : <CheckCircle2 className="w-4 h-4" />}
+                  {uploading ? 'Sending the bill…' : 'Record it and finish'}
+                </button>
+                <button
+                  onClick={() => { setCompleting(false); setReceipt(null); setError(null); }}
+                  disabled={busy || uploading}
+                  className="rounded-xl px-4 py-2.5 text-sm font-medium text-gray-400 hover:text-white transition-colors disabled:opacity-60"
+                >
+                  Not yet
+                </button>
+              </div>
+            </div>
+          )}
 
           {isCustomer && errand.status === 'completed' && (
             <p className="text-xs text-gray-500 mt-4 flex items-start gap-1.5">

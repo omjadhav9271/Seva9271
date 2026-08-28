@@ -321,6 +321,60 @@ if (bidRow?.status === 'accepted' && Number(bidRow.errand_fee) === 90 && bidRow.
   ok('accepting the bid set the fee to ₹90 AND assigned that runner, in one act');
 } else no('the bid acceptance left the errand wrong: ' + JSON.stringify(bidRow));
 
+/* ------------------------------------------------------ (f2) the bill has somewhere to go
+
+   Added 2026-08-28 after a watch-along browser run found that `errands.receipt_url` was SCORED
+   (20260831120000 docks 2 ops points for a settled goods errand without one) and writable by
+   nothing: the UI called completeErrand(id, cost) with two arguments and no upload control
+   existed anywhere in the product.
+
+   This block is also the reason it hid for so long. The line below used to read
+       p_receipt_url: 'kyc-docs/verify/receipt.jpg'
+   — a string that was never uploaded, in a bucket for something else. It proved the RPC accepts a
+   receipt and said nothing about whether one can exist. It now uploads a REAL object through the
+   real policy and passes the key that comes back. */
+console.log('');
+console.log('[f2] the receipt — a real object, through the real storage policy');
+
+const RECEIPTS = 'errand-receipts';
+const receiptKey = `${eBid}/${crypto.randomUUID()}.jpg`;
+const receiptBody = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0x00, 0x43, 0x00, 0xff, 0xd9])],
+  { type: 'image/jpeg' });
+
+const { error: upErr } = await runner.storage.from(RECEIPTS)
+  .upload(receiptKey, receiptBody, { contentType: 'image/jpeg', upsert: false });
+if (upErr) no('the assigned runner could NOT upload a receipt: ' + errMsg(upErr));
+else ok('the assigned runner uploaded a bill to errand-receipts');
+
+// An outsider must not be able to drop a file into somebody else's errand folder.
+if (outsiderId) {
+  const { error: outUp } = await outsider.storage.from(RECEIPTS)
+    .upload(`${eBid}/${crypto.randomUUID()}.jpg`, receiptBody, { contentType: 'image/jpeg' });
+  if (outUp) ok("an outsider cannot upload into another errand’s folder");
+  else no("🔴 an outsider wrote a file into this errand’s receipt folder");
+} else sk('outsider receipt-upload isolation is UNTESTED — set OUTSIDER_EMAIL/PASSWORD');
+
+/* The customer must be able to OPEN it. This is the deliberate difference from dispute-evidence
+   (where a party sees only their own files): the customer is reimbursing this amount, so a bill
+   they cannot open is not evidence of anything. Signing is not enough — fetch it. */
+const { data: signed } = await customer.storage.from(RECEIPTS).createSignedUrl(receiptKey, 60);
+if (!signed?.signedUrl) no('the CUSTOMER could not sign a URL for the bill they are paying');
+else {
+  const r = await fetch(signed.signedUrl);
+  if (r.ok && (await r.arrayBuffer()).byteLength > 0) ok('the customer signed the bill and it actually fetched');
+  else no(`the customer's signed URL did not serve the file (HTTP ${r.status})`);
+}
+
+if (outsiderId) {
+  const { data: outSigned } = await outsider.storage.from(RECEIPTS).createSignedUrl(receiptKey, 60);
+  if (!outSigned?.signedUrl) ok('an outsider cannot sign a URL for the bill');
+  else {
+    const r = await fetch(outSigned.signedUrl);
+    if (r.ok) no("🔴 an outsider fetched the customer’s bill");
+    else ok(`an outsider's signed URL does not serve the file (HTTP ${r.status})`);
+  }
+} else sk('outsider receipt-read isolation is UNTESTED — set OUTSIDER_EMAIL/PASSWORD');
+
 // ---------------------------------------------------------------- (g)(h)(i) settlement
 console.log('\n[g] settlement — the customer confirms, and Seva accrues from the runner');
 const walletBefore = await service.from('wallet_transactions').select('id', { count: 'exact', head: true })
@@ -333,9 +387,14 @@ const { data: snapBefore } = await service.from('reputation_snapshots')
 const snapAnchor = snapBefore?.[0]?.computed_at ?? '1970-01-01';
 
 const { error: compErr } = await runner.rpc('complete_errand',
-  { p_errand_id: eBid, p_final_goods_cost: 1234.5, p_receipt_url: 'kyc-docs/verify/receipt.jpg' });
+  { p_errand_id: eBid, p_final_goods_cost: 1234.5, p_receipt_url: receiptKey });
 if (compErr) no('complete_errand failed: ' + errMsg(compErr));
 else ok('the runner completed it and recorded the bill');
+
+// The key that came back from storage is the key the column holds — the round trip, not the shape.
+const { data: recRow } = await service.from('errands').select('receipt_url').eq('id', eBid).maybeSingle();
+if (recRow?.receipt_url === receiptKey) ok('errands.receipt_url holds the object that was actually uploaded');
+else no(`receipt_url is ${JSON.stringify(recRow?.receipt_url)}, expected the uploaded key`);
 
 const { error: wrongSettle } = await runner.rpc('settle_errand', { p_errand_id: eBid });
 if (wrongSettle) ok('the RUNNER cannot mark themselves paid — only the customer confirms');

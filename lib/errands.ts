@@ -246,6 +246,60 @@ export const startErrand = (id: string) => call('start_errand', { p_errand_id: i
 export const completeErrand = (id: string, goodsCost: number | null, receiptUrl?: string | null) =>
   call('complete_errand', { p_errand_id: id, p_final_goods_cost: goodsCost, p_receipt_url: receiptUrl ?? null });
 export const settleErrand = (id: string) => call('settle_errand', { p_errand_id: id });
+
+/* ── the bill ───────────────────────────────────────────────────────────────
+ *
+ * The receipt is the only evidence of what the customer's money actually bought, and
+ * 20260831120000 scores its absence: a settled goods-money errand without one costs the runner 2
+ * points of operational score (−0.6 blended). Until 20260904120000 there was nowhere to put the
+ * file and no caller passed the argument, so every runner paid that penalty for evidence the
+ * product never asked them for. These two functions are the missing half.
+ *
+ * The object key is `<errand_id>/<uuid>.<ext>` — the storage policies split on the first segment
+ * to decide who may read it, so the errand id must lead and nothing else may.
+ */
+export const RECEIPT_BUCKET = 'errand-receipts';
+const RECEIPT_MAX_BYTES = 10 * 1024 * 1024;
+const RECEIPT_MIME = [
+  'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf',
+];
+
+export function validateReceiptFile(file: File): string | null {
+  if (file.size > RECEIPT_MAX_BYTES) return 'That file is over the 10 MB limit.';
+  if (file.type && !RECEIPT_MIME.includes(file.type)) {
+    return 'A photo of the bill or a PDF, please — that file type is not accepted.';
+  }
+  return null;
+}
+
+/* Upload and return the object KEY (not a URL) — that is what errands.receipt_url stores and what
+   complete_errand expects. A signed URL is minted per view and would be stale in the column. */
+export async function uploadErrandReceipt(
+  errandId: string, file: File,
+): Promise<{ path: string } | { error: string }> {
+  const invalid = validateReceiptFile(file);
+  if (invalid) return { error: invalid };
+
+  const dot = file.name.lastIndexOf('.');
+  const ext = dot > -1 ? file.name.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/g, '') : 'jpg';
+  const key = `${errandId}/${crypto.randomUUID()}.${ext}`;
+
+  const { error } = await supabase.storage.from(RECEIPT_BUCKET).upload(key, file, {
+    contentType: file.type || undefined,
+    upsert: false,
+  });
+  // RLS refuses anyone who is not the assigned runner of an in-flight errand; say so plainly.
+  if (error) return { error: error.message };
+  return { path: key };
+}
+
+// Short-lived signed URL. Both parties may sign; an outsider is refused by the storage policy.
+export async function errandReceiptSignedUrl(
+  path: string, expiresIn = 3600,
+): Promise<string | null> {
+  const { data } = await supabase.storage.from(RECEIPT_BUCKET).createSignedUrl(path, expiresIn);
+  return data?.signedUrl ?? null;
+}
 export const cancelErrand = (id: string, reason?: string) =>
   call('cancel_errand', { p_errand_id: id, p_reason: reason ?? null });
 

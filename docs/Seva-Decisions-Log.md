@@ -1072,6 +1072,63 @@ stands.
 
 ---
 
+### Phase 3 follow-up — the receipt could never be uploaded (✅ fixed, 2026-08-28)
+
+**🔴 `errands.receipt_url` was scored by the engine and writable by nothing.** Phase 3 docks a
+runner 2 operational points for settling a goods-money errand without a bill
+(`v_ops_score := … - 2*(1 - v_receipt)`), and at `c_w_ops = 0.3` that is **−0.6 on a 1–5 score**.
+But `app/services/saathi/[id]/page.tsx` called `completeErrand(id, cost)` with two arguments, no
+upload control existed anywhere in the product, and `receipt_url` appeared nowhere in `app/`,
+`lib/` or `components/` except the line that *displays* it. Every runner who ever handled a
+customer's money paid that penalty for evidence the app refused to collect. The build spec asks
+for it twice — Phase 1's `complete_errand(…, receipt_url)` and Phase 2's "mark complete + upload
+receipt".
+
+**How it survived 129 assertions.** `verify-saathi.mjs` called the RPC directly with
+`p_receipt_url: 'kyc-docs/verify/receipt.jpg'` — a path in another bucket that was never uploaded.
+That proved the RPC *accepts* a receipt and said nothing about whether one could exist. It is the
+habit already recorded three times on this page: **asserting the capability instead of exercising
+the path.** The script now uploads a real object through the real policy and passes the key that
+comes back, so the fixture cannot drift from the product again.
+
+- **Fixed by building the upload, not by neutralising the score.** Making the term neutral was the
+  cheaper option and is the wrong one: 20260831120000 argues the receipt is the only evidence of
+  what a stranger's money bought, and deleting a safety signal because its input was missing is
+  precisely "simplify away a safety gate". `20260904120000_seva_errand_receipts.sql` adds a
+  **private `errand-receipts` bucket**, keyed `<errand_id>/<uuid>.<ext>`.
+- **It stays a scored signal, not a gate.** A shop that gives no bill is a real thing, and the
+  engine deliberately made this worth at most 2 points rather than a refusal. The form makes
+  compliance easy and states the cost in words; it does not block finishing. Turning it into a
+  hard gate is a product decision and was not taken here.
+- **The read rule is deliberately the opposite of dispute-evidence.** There, a party sees only
+  their OWN files, so a case cannot become a side-argument. Here **both parties** may read: the
+  customer is reimbursing this amount, and a bill they cannot open is not evidence of anything.
+  Writes are the assigned runner only, and only while the errand is in flight — a receipt that can
+  be swapped after settlement is not evidence either. Policies compare
+  `split_part(name,'/',1)` **as text, never cast to uuid**: an object name without a slash would
+  make the cast raise, and a raising SELECT policy takes down reads for the whole bucket.
+
+**⚠️ Two `window.prompt()` calls were blocking the flow, and were replaced.** The final bill
+(`[id]/page.tsx`) and the counter-offer (`runner/page.tsx`) both used a native prompt. A prompt
+cannot carry a file — which is *why* the receipt was never wired — and a tab-modal dialog blocks
+the page outright: the click that opens it never returns, Chrome sits at **0.12 CPU-seconds over
+5s** (blocked, not busy), and only *other* tabs keep working. Three fresh browser tabs died on that
+one button before the cause was identified. Both are now inline forms.
+
+**Verified, and by the path that was broken.** `verify-saathi` **85 passed, 0 failed** (was 80 —
+runner uploads, outsider refused, customer signs *and fetches*, outsider cannot sign, key
+round-trips). Then through the real UI in a watch-along browser: the runner attached a bill,
+`receipt_url` came back holding the uploaded object (9 bytes, `image/jpeg`, present in
+`storage.objects`), `final_goods_cost` recorded **₹265** against a ₹250 estimate, the customer
+opened the bill over a signed URL (**HTTP 200**), the total recomputed to **₹385**, the platform fee
+accrued **₹6.00 = 5% of the ₹120 errand fee only** (₹19.25 if it had been on the total) with **0
+wallet and 0 payment rows**, and both sides rated — composite **4.6**, which 5/4/5/4 weighted
+.40/.25/.20/.15 gives and a plain mean (4.5) does not. `npm run typecheck` and `npm run build`
+pass. Test errands were deleted afterwards and both reputations recomputed; the runner's score
+returned to its pre-run **3.38**.
+
+---
+
 ## Pending build roadmap — Steps 12–15 + future services (🔜 not yet built)
 
 Recorded so nothing is lost. Core Steps 1–11 are done; these remain from the original playbook,

@@ -43,6 +43,10 @@ export default function RunnerFeedPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [radius, setRadius] = useState(15);
+  /* Which card has its counter box open, and what is typed in it. This replaced a
+     window.prompt(): a tab-modal dialog blocks the whole page, including any automation. */
+  const [counterFor, setCounterFor] = useState<string | null>(null);
+  const [counterAmount, setCounterAmount] = useState('');
 
   const load = useCallback(async (rid: string | null, km: number) => {
     const [rows, t, d] = await Promise.all([
@@ -95,17 +99,13 @@ export default function RunnerFeedPage() {
   };
 
   const counter = async (e: OpenErrand) => {
-    const raw = window.prompt(
-      `You are offered ₹${e.errand_fee} for "${e.title}". What would you do it for?`,
-      String(Math.round(Number(e.errand_fee) * 1.5)),
-    );
-    if (!raw) return;
-    const amount = Number(raw);
+    const amount = Number(counterAmount);
     if (!Number.isFinite(amount) || amount <= 0) { setError('That is not an amount.'); return; }
     setBusy(e.id); setError(null);
     const { error: err } = await counterErrandFee(e.id, amount);
     setBusy(null);
     if (err) { setError(err); return; }
+    setCounterFor(null); setCounterAmount('');
     await load(runnerId, radius);
   };
 
@@ -340,12 +340,43 @@ export default function RunnerFeedPage() {
                     {busy === e.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Bike className="w-4 h-4" />}
                     Take it for {rupees(e.errand_fee)}
                   </button>
-                  <button
-                    onClick={() => counter(e)} disabled={busy === e.id}
-                    className="rounded-xl px-5 py-2.5 text-sm font-semibold border border-[#2a2a2a] text-gray-300 hover:text-white hover:border-[#3a3a3a] transition-colors disabled:opacity-60"
-                  >
-                    {e.my_bid ? `You asked ${rupees(e.my_bid)}` : 'Ask for more'}
-                  </button>
+                  {counterFor === e.id ? (
+                    <span className="inline-flex items-center gap-2">
+                      <span className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm">₹</span>
+                        <input
+                          type="number" min="1" step="1" value={counterAmount} autoFocus
+                          aria-label={`What would you do "${e.title}" for?`}
+                          onChange={(ev) => setCounterAmount(ev.target.value)}
+                          onKeyDown={(ev) => { if (ev.key === 'Enter') counter(e); }}
+                          className="w-32 rounded-xl border border-[#2a2a2a] bg-[#0d0d0d] pl-7 pr-3 py-2.5 text-white text-sm focus:outline-none focus:border-[#FF9933]"
+                        />
+                      </span>
+                      <button
+                        onClick={() => counter(e)} disabled={busy === e.id}
+                        className="rounded-xl px-4 py-2.5 text-sm font-semibold border border-[#2a2a2a] text-white hover:border-[#FF9933] transition-colors disabled:opacity-60"
+                      >
+                        {busy === e.id ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Send'}
+                      </button>
+                      <button
+                        onClick={() => { setCounterFor(null); setError(null); }}
+                        className="text-sm font-medium text-gray-500 hover:text-white transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        setCounterAmount(String(Math.round(Number(e.errand_fee) * 1.5)));
+                        setCounterFor(e.id);
+                      }}
+                      disabled={busy === e.id}
+                      className="rounded-xl px-5 py-2.5 text-sm font-semibold border border-[#2a2a2a] text-gray-300 hover:text-white hover:border-[#3a3a3a] transition-colors disabled:opacity-60"
+                    >
+                      {e.my_bid ? `You asked ${rupees(e.my_bid)}` : 'Ask for more'}
+                    </button>
+                  )}
                   <span className="text-xs text-gray-500">Address unlocks when you take it.</span>
                 </div>
               )}
