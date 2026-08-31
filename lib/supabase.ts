@@ -74,6 +74,10 @@ export type ServiceCategory = {
   bg_color: string | null;
   engagement_model: EngagementModel | null; // null = undecided
   model_decided_at: string | null;          // trigger-stamped; never written by hand
+  /* Does the customer-facing catalogue offer this service yet? (20260905120000)
+     VISIBILITY ONLY — a hidden category's providers stay listed, searchable and bookable on
+     /providers, and nothing in RLS, booking or payments reads it. Flipped from /admin/categories. */
+  is_live: boolean;
   created_at: string;
 };
 

@@ -14,6 +14,21 @@
    in-flight booking — a control that looks disabled but works is the defect this log keeps
    catching, and so is its inverse.
 
+   THE SWITCH IS A SEPARATE THING FROM THE MODEL (20260905120000). `is_live` decides whether the
+   customer-facing CATALOGUE offers a service — /services, the footer column, the home page count,
+   the become-a-provider picker. Today exactly one category is on: Saathi / Errand Runner. This
+   screen is where the second one gets switched on, which is the whole reason the flag is a column
+   and not a constant in the client: launching a service should cost a click, not a deploy.
+
+   The two are deliberately independent. Deciding a money model does not publish a service (the
+   flow still has to exist), and publishing does not decide the model. A row can be decided-and-
+   hidden — which is the normal state of a category being worked on.
+
+   🔴 AND is_live IS STILL NOT A KILL SWITCH. Hiding a category removes it from the shop window
+   and nothing else: its providers stay listed, searchable and bookable on /providers, and every
+   in-flight booking carries on. That is exactly the distinction the paragraph above insists on —
+   the catalogue is a claim about what Seva sells, not a gate on what already works.
+
    WHY THE MODEL IS PER CATEGORY. Escrow makes Seva the transacting party, which under CGST §9(5)
    means GST on the FULL SERVICE VALUE for notified categories (house-keeping, passenger transport)
    and under §24(x) means registration regardless of turnover. That is the right trade for some
@@ -27,7 +42,7 @@
    gives the counts up front, so a delete that would be refused is disabled rather than attempted. */
 
 import { useState, useEffect, useCallback } from 'react';
-import { Tag, Trash2, Plus, Loader2, AlertTriangle, Pencil, Check, X } from 'lucide-react';
+import { Tag, Trash2, Plus, Loader2, AlertTriangle, Pencil, Check, X, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   supabase,
@@ -126,6 +141,22 @@ export default function AdminCategoriesPage() {
     void load();
   };
 
+  /* Launch or withdraw a service. Optimistic nothing: the RPC re-checks is_admin(), and the row
+     is reloaded from the DB so what the board shows is what the catalogue will read. */
+  const setLive = async (c: ServiceCategory, live: boolean) => {
+    if (busy) return;
+    setBusy(`live:${c.id}`);
+    const { error } = await supabase.rpc('admin_set_category_live', { p_id: c.id, p_live: live });
+    setBusy(null);
+    if (error) { toast.error(error.message); return; }
+    toast.success(
+      live
+        ? `${c.name} is live — customers can see it on /services now.`
+        : `${c.name} is hidden from the catalogue. Its providers and bookings are untouched.`,
+    );
+    void load();
+  };
+
   const remove = async (c: ServiceCategory) => {
     if (busy) return;
     setBusy(`del:${c.id}`);
@@ -145,14 +176,18 @@ export default function AdminCategoriesPage() {
     return u ? u.providers + u.bookings + u.offered : 0;
   };
 
-  // Undecided first — the board is a worklist, and the work is the grey rows. Name order within
-  // each group, so a category does not move around under the cursor for any other reason.
+  /* LIVE first, then the worklist. The live rows are the only ones a customer can see, so they
+     are what an admin most often opens this page to check; below them the board keeps its original
+     order — undecided before decided, name within each group — so a category never moves under the
+     cursor for any other reason. */
   const ordered = [...rows].sort((a, b) => {
+    if (a.is_live !== b.is_live) return a.is_live ? -1 : 1;
     const ua = a.engagement_model ? 1 : 0;
     const ub = b.engagement_model ? 1 : 0;
     return ua !== ub ? ua - ub : a.name.localeCompare(b.name);
   });
   const decided = rows.filter((c) => c.engagement_model).length;
+  const live = rows.filter((c) => c.is_live).length;
 
   return (
     <div className="min-h-screen bg-[#0d0d0d] pt-20">
@@ -163,8 +198,8 @@ export default function AdminCategoriesPage() {
         </div>
         <p className="text-sm text-gray-400 mb-6">
           What the marketplace sells, and how Seva engages with each one&apos;s money. Anyone can read
-          these; only an admin can add, edit, remove or set a model — enforced in the database, not
-          here.
+          these; only an admin can add, edit, remove, launch or set a model — enforced in the
+          database, not here.
         </p>
 
         <AdminNav />
@@ -188,6 +223,17 @@ export default function AdminCategoriesPage() {
                 style={{ width: `${rows.length ? (decided / rows.length) * 100 : 0}%` }}
               />
             </div>
+            {/* The OTHER number, and the one customers actually experience. Kept visually apart
+                from the decided/undecided bar because they measure different things: that bar is
+                a worklist, this line is the shop window. */}
+            <p className="text-[11px] text-gray-400 mt-3 flex items-center gap-1.5">
+              <Eye className="w-3.5 h-3.5 text-[#4ade80] flex-shrink-0" />
+              <span>
+                <span className="text-[#4ade80] font-semibold">{live}</span> of {rows.length} live —
+                that is the whole catalogue a customer is offered on /services. Hiding a category
+                never touches its providers or its bookings.
+              </span>
+            </p>
             <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3">
               {MODEL_KEYS.map((k) => (
                 <span key={k} className="flex items-center gap-1.5 text-[11px] text-gray-500">
@@ -227,8 +273,9 @@ export default function AdminCategoriesPage() {
             />
             <p className="text-[11px] text-gray-600">
               The slug is what /services and the category pages route on — it is lower-cased and
-              hyphenated server-side, and must be unique. A new category starts <em>undecided</em>:
-              give it an engagement model from its row once you have decided one.
+              hyphenated server-side, and must be unique. A new category starts <em>undecided</em>
+              and <em>hidden</em>: give it an engagement model from its row once you have decided
+              one, and switch it Live when its flow actually works end to end.
             </p>
             <div className="flex gap-2">
               <button
@@ -340,6 +387,27 @@ export default function AdminCategoriesPage() {
                               Undecided
                             </span>
                           )}
+                          {/* Launch / withdraw. A labelled pill rather than an icon: this is the
+                              one control on the row whose effect a customer can see, so it has to
+                              say which state it is in, not just what clicking it does. */}
+                          <button
+                            onClick={() => setLive(c, !c.is_live)}
+                            disabled={busy !== null}
+                            aria-label={c.is_live ? `Hide ${c.name} from the catalogue` : `Make ${c.name} live`}
+                            title={c.is_live
+                              ? 'Live on /services. Click to hide it — providers and bookings are untouched.'
+                              : 'Hidden from /services. Click to launch it.'}
+                            className={`flex items-center gap-1 text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-md ring-1 transition-colors disabled:opacity-50 ${
+                              c.is_live
+                                ? 'bg-[#138808]/15 text-[#4ade80] ring-[#138808]/40 hover:bg-[#138808]/25'
+                                : 'bg-[#1e1e1e] text-gray-500 ring-[#333] hover:text-gray-300'
+                            }`}
+                          >
+                            {busy === `live:${c.id}`
+                              ? <Loader2 className="w-3 h-3 animate-spin" />
+                              : c.is_live ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                            {c.is_live ? 'Live' : 'Hidden'}
+                          </button>
                           {/* The picker, not a set of buttons: four models plus "undecided" is a
                               choice from a fixed list, and it must be walkable backwards. */}
                           <select

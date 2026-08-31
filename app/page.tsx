@@ -156,7 +156,10 @@ export default function Home() {
 
   const statTiles = [
     { icon: Users, value: stats ? stats.providers.toLocaleString('en-IN') : '—', label: 'Verified providers', color: '#FF9933', bg: 'rgba(255,153,51,0.25)' },
-    { icon: Layers, value: stats ? String(stats.categories) : '—', label: 'Service categories', color: '#FF9933', bg: 'rgba(255,153,51,0.25)' },
+    /* LIVE services, not the 25 rows in service_categories (20260905120000). A tile reading
+       "26 service categories" above a catalogue that offers one is a number that has to be
+       explained away, and this row exists to be believed. */
+    { icon: Layers, value: stats ? String(stats.categories) : '—', label: 'Live services', color: '#FF9933', bg: 'rgba(255,153,51,0.25)' },
     { icon: Building2, value: stats ? String(stats.cities) : '—', label: 'Cities covered', color: '#138808', bg: 'rgba(19,136,8,0.3)' },
     { icon: MapPin, value: 'Bengaluru', label: 'Live now', color: '#138808', bg: 'rgba(19,136,8,0.3)' },
   ];
@@ -387,7 +390,11 @@ export default function Home() {
         </div>
       </section>
 
-      {/* One line to the directory — the full category grid lives on /services, not duplicated here. */}
+      {/* One line to the catalogue — the service grid lives on /services, not duplicated here.
+          Copy follows the live count: with one service, name it; with several, count them. Seva
+          launches one trade at a time, so this line must not promise a catalogue that isn't open
+          (it used to read "Browse all 25 categories … electricians and masons to tiffin cooks,
+          tailors and water tankers" — 24 of which nobody can book). */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
         <Link
           href="/services"
@@ -398,8 +405,16 @@ export default function Home() {
               <Briefcase className="w-6 h-6 text-[#FF9933]" />
             </div>
             <div>
-              <p className="font-semibold text-white">Browse all {stats ? stats.categories : 25} categories</p>
-              <p className="text-sm text-gray-400">From electricians and masons to tiffin cooks, tailors and water tankers.</p>
+              <p className="font-semibold text-white">
+                {!stats ? 'Browse services'
+                  : stats.serviceNames.length === 1 ? stats.serviceNames[0]
+                    : `Browse all ${stats.categories} services`}
+              </p>
+              <p className="text-sm text-gray-400">
+                {stats?.serviceNames.length === 1
+                  ? 'Seva’s first service, live in Bengaluru. More open one at a time.'
+                  : 'Everything Seva offers today, and who does it near you.'}
+              </p>
             </div>
           </div>
           <span className="inline-flex items-center gap-2 saffron-btn rounded-xl px-6 py-3 text-sm font-semibold self-start sm:self-auto whitespace-nowrap">

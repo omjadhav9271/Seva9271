@@ -8,7 +8,7 @@
  */
 import { supabase } from '@/lib/supabase';
 import { actionsFor, BOOKING_SELECT, type BookingStatus } from '@/lib/bookings';
-import { fetchCategories } from '@/lib/categories';
+import { fetchLiveCategories } from '@/lib/categories';
 import { fetchCityAnchors, searchProvidersWidening } from '@/lib/matching';
 
 /* ── Platform statistics ──────────────────────────────────────────────────────
@@ -30,20 +30,32 @@ import { fetchCityAnchors, searchProvidersWidening } from '@/lib/matching';
  * If platform-wide job volume is wanted later, it needs a SECURITY DEFINER aggregate that is
  * audited for what it exposes — not a client count of a table the client cannot see.
  */
-export type PlatformStats = { providers: number; categories: number; cities: number };
+/* `categories` is the count of LIVE services (20260905120000), not the 25 rows in the table.
+   The stat tile is a claim made to a customer — "25 service categories" next to a catalogue
+   offering one is the kind of number this codebase keeps deleting. `providers` and `cities` stay
+   whole-table: those providers really are listed and really are bookable on /providers. */
+export type PlatformStats = {
+  providers: number;
+  categories: number;
+  cities: number;
+  /* The live services BY NAME, so the home page can say which one it is rather than count it.
+     Free — fetchLiveCategories already returns the rows. */
+  serviceNames: string[];
+};
 
 export async function fetchPlatformStats(): Promise<PlatformStats> {
   /* head: true — ask the server for the count and none of the rows. A plain select would also hit
      the 1000-row PostgREST cap and silently under-report at 1,085 providers. */
   const [providers, categories, anchors] = await Promise.all([
     supabase.from('service_providers').select('id', { count: 'exact', head: true }).eq('status', 'approved'),
-    fetchCategories(),
+    fetchLiveCategories(),
     fetchCityAnchors(),
   ]);
   return {
     providers: providers.count ?? 0,
     categories: categories.length,
     cities: anchors.length,
+    serviceNames: categories.map((c) => c.name),
   };
 }
 

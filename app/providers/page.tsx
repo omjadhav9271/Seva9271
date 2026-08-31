@@ -13,7 +13,7 @@ import {
 } from '@/lib/matching';
 import SearchLocation from '@/components/search-location';
 import SearchControls from '@/components/search-controls';
-import { fetchCategories, styleFor, type CategoryRow } from '@/lib/categories';
+import { fetchAllCategories, styleFor, type CategoryRow } from '@/lib/categories';
 
 /* Step 11: the list is now RANKED, not sorted by star average. Two sources feed the same card:
    the search_providers RPC once we know where the customer is (ranked by proximity + the Step-7
@@ -87,14 +87,20 @@ function ProvidersContent() {
      and no category filter at all, which had it backwards: the city is the thing a customer knows
      least usefully (Greater Mumbai is 60 km wide) and the trade is the thing they came to filter
      on. Categories come from the DB — service_categories is admin-managed, so a mirrored list goes
-     stale on the next insert. */
+     stale on the next insert.
+
+     ALL categories, not just the live ones (20260905120000). /services shows only what Seva sells
+     today; this page answers a different question — "who is near me" — and the 1,085 approved
+     providers in not-yet-launched trades are real people who are still listed and still bookable.
+     Narrowing this filter to the live catalogue would leave a dropdown that cannot reach most of
+     the providers the page is at that moment showing. */
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [categorySlug, setCategorySlug] = useState(searchParams.get('category') || '');
   const [anchors, setAnchors] = useState<CityAnchor[]>([]);
 
   useEffect(() => {
     let mounted = true;
-    fetchCategories().then((list) => { if (mounted) setCategories(list); });
+    fetchAllCategories().then((list) => { if (mounted) setCategories(list); });
     fetchCityAnchors().then((list) => { if (mounted) setAnchors(list); });
     return () => { mounted = false; };
   }, []);

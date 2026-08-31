@@ -7,6 +7,9 @@
  * a column and neither should. So this module maps slug → presentation and nothing else, with a
  * neutral default so a category added tomorrow renders correctly today instead of disappearing.
  *
+ * The same rule now decides WHICH categories a customer is shown at all: `is_live` is a column,
+ * not a constant here, so launching the next service is an admin toggle rather than a deploy.
+ *
  * Why it exists: /services carried its own hardcoded array of 14 categories while the DB held 25.
  * Eleven categories — Laundry, Maid, Mason, Painter, Security, Tailor, Water Tanker, Mobile Repair,
  * Cycle Repair, Auto Rickshaw, Cow Dung — could not be filtered from the browse page at all, and
@@ -23,6 +26,10 @@ import type { EngagementModel } from '@/lib/supabase';
 
 export type CategoryRow = {
   id: string; name: string; slug: string;
+  /* Is this service on sale yet? (20260905120000) Seva launches ONE CATEGORY AT A TIME — Saathi is
+     the first and, today, the only one. Hidden categories are absent from every customer- and
+     provider-facing catalogue surface; they are NOT disabled. See fetchLiveCategories below. */
+  is_live: boolean;
   /* How this category's money works. NULL means undecided, which is the honest state for most of
      them — see /admin/categories. It is carried here because the DIRECTORY has to route on it:
      an escrow category leads to a provider list and a booking, a `lead` category leads to its own
@@ -31,7 +38,11 @@ export type CategoryRow = {
   engagement_model: EngagementModel | null;
 };
 
-export type CategoryStyle = { icon: LucideIcon; color: string; gradient: string };
+/* `noun` is what a person in this trade is CALLED. It defaults to provider/providers, which is
+   right for 25 of the 26 — but the whole Saathi surface, its RPCs included (my_runner_id,
+   runner_tier, runner_public_profile), says "runner", and a catalogue tile reading "1 provider"
+   next to a page that says "runners nearby have been told" is the app disagreeing with itself. */
+export type CategoryStyle = { icon: LucideIcon; color: string; gradient: string; noun?: { one: string; many: string } };
 
 const STYLES: Record<string, CategoryStyle> = {
   electrician:        { icon: Zap,            color: '#FF9933', gradient: 'from-amber-500 to-orange-600' },
@@ -60,7 +71,7 @@ const STYLES: Record<string, CategoryStyle> = {
   security:           { icon: ShieldCheck,    color: '#0891b2', gradient: 'from-cyan-600 to-teal-700' },
   tailor:             { icon: Ruler,          color: '#d946ef', gradient: 'from-fuchsia-500 to-purple-600' },
   'water-tanker':     { icon: Droplets,       color: '#06b6d4', gradient: 'from-cyan-500 to-blue-600' },
-  saathi:             { icon: Footprints,     color: '#14b8a6', gradient: 'from-teal-500 to-emerald-600' },
+  saathi:             { icon: Footprints,     color: '#14b8a6', gradient: 'from-teal-500 to-emerald-600', noun: { one: 'runner', many: 'runners' } },
 };
 
 export const DEFAULT_CATEGORY_STYLE: CategoryStyle = {
@@ -70,6 +81,14 @@ export const DEFAULT_CATEGORY_STYLE: CategoryStyle = {
 /** Presentation for a slug — never undefined, so an unknown/new category still renders. */
 export const styleFor = (slug: string | null | undefined): CategoryStyle =>
   (slug && STYLES[slug]) || DEFAULT_CATEGORY_STYLE;
+
+/** "3 runners" / "1 provider" / "None yet" — the people-count line on a category tile. */
+export function providerCountLabel(slug: string, n: number | undefined): string {
+  if (n === undefined) return '—';       // not loaded yet
+  const { one, many } = styleFor(slug).noun ?? { one: 'provider', many: 'providers' };
+  if (n === 0) return `No ${many} yet`;  // genuinely nobody — reads differently from "—" on purpose
+  return `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
+}
 
 /**
  * A compact chip label from the full category name. DB names carry a qualifier for the admin's
@@ -106,10 +125,26 @@ export function categoryHref(cat: Pick<CategoryRow, 'slug' | 'engagement_model'>
   return `/providers?category=${cat.slug}`;
 }
 
-/** The categories that actually exist, newest schema wins. Public read — no auth needed. */
-export async function fetchCategories(): Promise<CategoryRow[]> {
+/* ── Reading the catalogue ───────────────────────────────────────────────────
+ *
+ * TWO FUNCTIONS, NAMED FOR THE QUESTION THEY ANSWER, and never one with a flag. There used to be
+ * a single fetchCategories() and it was called from three places that want different answers —
+ * making it "live only" would have silently narrowed the /providers filter, which is not a
+ * catalogue at all. A caller now has to say which it means:
+ *
+ *   fetchLiveCategories()  — what Seva SELLS. /services, the footer, the home page count, the
+ *                            become-a-provider picker. One row today: Saathi / Errand Runner.
+ *   fetchAllCategories()   — what the TABLE holds, live or not. /providers' trade filter (those
+ *                            1,085 providers are real and still bookable) and /admin/categories,
+ *                            which is the board where the next service gets switched on.
+ */
+
+const CATEGORY_COLUMNS = 'id, name, slug, engagement_model, is_live';
+
+/** Every category in the table, live or not. Public read — no auth needed. */
+export async function fetchAllCategories(): Promise<CategoryRow[]> {
   const { data, error } = await supabase
-    .from('service_categories').select('id, name, slug, engagement_model').order('name');
+    .from('service_categories').select(CATEGORY_COLUMNS).order('name');
   if (error) {
     console.error('Failed to load categories:', error.message);
     return [];
@@ -118,34 +153,42 @@ export async function fetchCategories(): Promise<CategoryRow[]> {
 }
 
 /**
- * How many approved providers each category actually has, slug → count.
+ * The services Seva actually offers today.
  *
- * One `head: true` count per category, in parallel. That is 25 requests where 1 would do, and the
- * two obvious ways to make it 1 were both tried and rejected:
+ * Filtered in the QUERY rather than in JS, so a catalogue that grows to hundreds of categories
+ * never ships the hidden ones to the browser to be thrown away — "hidden" would otherwise be one
+ * devtools tab away from being a published roadmap.
  *
- *   · `category_usage()` looks perfect — it returns per-category provider/booking/listing counts
- *     and is GRANTed to `authenticated` — but it RAISEs 'admin only' at runtime. The grant is a
- *     red herring; only /admin/categories can call it.
- *   · PostgREST aggregates (`select('category_id, count()')`) are disabled on this project:
- *     "Use of aggregate functions is not allowed".
- *
- * So this is the honest option that needs no schema change. Each request is a HEAD carrying no
- * rows, `service_providers` is `SELECT USING (true)` so the counts are exact rather than
- * RLS-trimmed, and the whole fan-out resolves in well under a second. If it ever becomes a
- * problem the fix is a public `category_counts()` RPC mirroring `city_anchors()` — not a client
- * that fetches 1,085 rows to count them, which would also hit the 1000-row cap and under-report.
+ * An error returns [] and NOT the full list. A failed read must never fall back to advertising
+ * 24 services that do not exist yet; an empty catalogue is visibly broken, a wrong one is not.
  */
-export async function fetchCategoryCounts(categories: CategoryRow[]): Promise<Record<string, number>> {
-  const entries = await Promise.all(categories.map(async (c) => {
-    const { count, error } = await supabase
-      .from('service_providers')
-      .select('id', { count: 'exact', head: true })
-      .eq('status', 'approved')
-      .eq('category_id', c.id);
-    // A failed count is not zero. Returning null lets the caller render "—" instead of asserting
-    // an empty category, which would send a customer away from a trade that has providers.
-    if (error) { console.error(`Count failed for ${c.slug}:`, error.message); return [c.slug, null] as const; }
-    return [c.slug, count ?? 0] as const;
-  }));
-  return Object.fromEntries(entries.filter((e) => e[1] !== null)) as Record<string, number>;
+export async function fetchLiveCategories(): Promise<CategoryRow[]> {
+  const { data, error } = await supabase
+    .from('service_categories').select(CATEGORY_COLUMNS).eq('is_live', true).order('name');
+  if (error) {
+    console.error('Failed to load live categories:', error.message);
+    return [];
+  }
+  return (data ?? []) as CategoryRow[];
+}
+
+/**
+ * How many people actually do each trade, slug → count.
+ *
+ * ONE RPC (20260905120000), replacing 25 parallel head-counts — and correct for the first time.
+ * The old fan-out filtered on service_providers.category_id alone, but a provider can also OFFER
+ * a category through provider_services without it being their primary trade. That is not an edge
+ * case: it is exactly how a Saathi runner is defined (see my_runner_id), so Saathi counted 0 while
+ * an approved runner sat in the table — and on a one-service catalogue that single tile would have
+ * read "None yet".
+ *
+ * Returns counts for EVERY category, not just the ones passed in; callers index by slug.
+ */
+export async function fetchCategoryCounts(): Promise<Record<string, number>> {
+  const { data, error } = await supabase.rpc('category_provider_counts');
+  // A failed count is not zero. An empty map lets the caller render "—" rather than assert an
+  // empty category, which would send a customer away from a trade that has people in it.
+  if (error) { console.error('category_provider_counts failed:', error.message); return {}; }
+  const rows = (data ?? []) as { slug: string; providers: number }[];
+  return Object.fromEntries(rows.map((r) => [r.slug, Number(r.providers)]));
 }

@@ -1163,6 +1163,64 @@ users before building fraud detection and reputation refinements against imagine
 
 ---
 
+## The catalogue ships ONE SERVICE AT A TIME (✅ DONE — migration `20260905120000`)
+
+**Decision.** `/services` offered all 26 rows of `service_categories`. Exactly one of them —
+**Saathi / Errand Runner** — has a decided engagement model, a built flow, dispatch, runner tiers
+and trust. The other 25 are an undecided catalogue: real rows and real seeded providers, but no
+money model and no flow. Showing them advertised 25 services Seva does not sell. The customer-
+facing catalogue is now gated on a new column, `service_categories.is_live`, and Saathi is the
+only category switched on.
+
+**🔴 `is_live` is VISIBILITY, not a kill switch.** A hidden category's providers stay listed,
+rankable and bookable on `/providers`; every in-flight booking, payment, review and dispute is
+untouched; nothing in RLS, the booking transition function, escrow or the fee path reads the
+column. This is the same distinction `/admin/categories` already insisted on for the grey
+"undecided" rows — greying out a *live* category on the customer side would strand its providers.
+Gating **booking** on `is_live` would be a separate decision needing its own migration.
+
+**Why a column and not a constant in the client.** Services get added gradually. Launching the
+next one is a click on `/admin/categories` (the row's **Live / Hidden** pill → `admin_set_category_live`,
+admin-only, reversible), not an edit and a deploy.
+
+### 📌 HOW TO LAUNCH THE NEXT SERVICE
+
+The frontend is written to be *sized by the live count*, so the checklist is deliberately short:
+
+1. Build the category's flow, and decide its engagement model on its own tax/risk merits.
+2. If it needs a route of its own (as Saathi does), add one line to `CATEGORY_FLOWS` in
+   `lib/categories.ts`. An **escrow or undecided** category needs nothing — it already routes to
+   `/providers?category=<slug>` → booking → escrow.
+3. Optionally give it an icon/gradient in `STYLES`, and a `noun` if its people are not called
+   "providers" (Saathi's are `runner`/`runners`). Both have safe defaults.
+4. On `/admin/categories`, click its **Hidden** pill. Done.
+
+That last click alone updates, with **no code change**: the `/services` grid, its subtitle, its
+grid width, its search box (which reappears at 7+ services), its closing panel, the footer's
+Services column, the home page's "Live services" stat and its catalogue CTA, and the
+become-a-provider picker. Verified end to end on 2026-08-31 by flipping Appliance Repair live and
+back — `/services` moved to the two-service layout and returned on its own.
+
+**Two places deliberately NOT gated:**
+
+- **`/providers`** keeps all 26 categories in its trade filter. It answers "who is near me", not
+  "what does Seva sell", and the 1,085 approved providers in unlaunched trades are real and still
+  bookable — a filter that could not reach most of the providers on screen would be the dishonest
+  option, not the cautious one.
+- **`/admin/categories`** still lists every category. It is the governance worklist where models
+  get decided one at a time and where the next service gets switched on; narrowing it would remove
+  the very control this decision depends on. Live rows now sort to the top.
+
+**Two bugs fixed on the way.** The category tile counted only `service_providers.category_id`, but
+a Saathi runner is a provider whose primary category is Saathi *or* who offers it through
+`provider_services` (exactly what `my_runner_id()` checks) — so Saathi counted **0**, and the one
+tile in a one-service catalogue would have read "None yet". The new public
+`category_provider_counts()` RPC counts both, in one query instead of 26. Separately, the footer's
+five "Popular Services" links all pointed at `/services?category=<slug>`, a parameter `/services`
+has never read — five links to the same page, for five trades that are not launched.
+
+---
+
 ## Principles reaffirmed during the issue passes
 
 - **Friction asymmetric to intent:** customers frictionless; providers do a short, one-time, honestly-status'd application; strict guarantees underneath.

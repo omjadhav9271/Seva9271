@@ -15,6 +15,7 @@ import {
   KYC_ACCEPT, ID_OPTIONS_FOR, idTypeLabel, type MyApplication,
 } from '@/lib/provider-application';
 import { fetchMyPricing, saveMyPricing } from '@/lib/bargaining';
+import { fetchLiveCategories } from '@/lib/categories';
 import {
   accuracyVerdict, geocodeAddress, isPincode, requestBrowserLocation, setProviderPincode,
   setServiceBase, type GeocodeHit,
@@ -69,14 +70,34 @@ export default function BecomeProviderPage() {
      set_provider_service_base. */
   const [basePoint, setBasePoint] = useState<BasePoint | null>(null);
 
+  /* THE PICKER OFFERS ONLY LIVE SERVICES (20260905120000). Seva opens one trade at a time, and
+     signing someone up to a trade the app does not sell yet is a promise it cannot keep: they
+     would upload documents, be approved, and appear in no catalogue and no dispatch. Today that
+     means one button — Saathi / Errand Runner. Switching the next service on from
+     /admin/categories adds it here with no change to this file.
+
+     ONE EXCEPTION, and it is not cosmetic: an applicant whose row already names a not-yet-launched
+     trade (there is a pending plumber application right now) must still see their own choice. With
+     a live-only list their selected category would be absent, the grid would show nothing
+     highlighted, and re-saving the form would look like it had silently lost their answer. So the
+     chosen category is fetched and appended when it is not already there — it stays visible to the
+     one person it belongs to, and is offered to nobody else. */
   useEffect(() => {
     let active = true;
     (async () => {
-      const { data } = await supabase.from('service_categories').select('id, name, slug').order('name');
-      if (active) setCategories((data ?? []) as CategoryRow[]);
+      const live = await fetchLiveCategories();
+      if (!active) return;
+      const chosen = application?.category_id ?? null;
+      if (chosen && !live.some((c) => c.id === chosen)) {
+        const { data } = await supabase
+          .from('service_categories').select('id, name, slug').eq('id', chosen).maybeSingle();
+        if (!active) return;
+        if (data) { setCategories([...live, data as CategoryRow]); return; }
+      }
+      setCategories(live);
     })();
     return () => { active = false; };
-  }, []);
+  }, [application?.category_id]);
 
   // The document slots follow the chosen category — a plumber sees two, a driver sees five.
   useEffect(() => {
@@ -409,6 +430,13 @@ export default function BecomeProviderPage() {
 
         <div className="bg-[#161616] border border-[#2a2a2a] rounded-2xl p-6 sm:p-8 space-y-6">
           <Field label="What do you do?" required>
+            {/* One button is a state, not a bug — say so, or it reads as a page that failed to
+                load the rest of the list. */}
+            {categories.length === 1 && (
+              <p className="text-xs text-gray-500 mb-2">
+                Seva is open for one service today. More trades open as each one is ready.
+              </p>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
               {categories.map((cat) => (
                 <button key={cat.id} type="button"

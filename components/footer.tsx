@@ -8,17 +8,18 @@
    Presentation only. `role` is server-controlled and every admin surface re-checks it in RLS;
    hiding a link has never been the boundary. */
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { MapPin, Phone, Mail } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { fetchLiveCategories, categoryHref, type CategoryRow } from '@/lib/categories';
 
-const popularServices = [
-  { label: 'Electrician Services', href: '/services?category=electrician' },
-  { label: 'Plumbing Services', href: '/services?category=plumber' },
-  { label: 'Home Cleaning', href: '/services?category=house-cleaning' },
-  { label: 'Home Cook / Tiffin', href: '/services?category=home-cook' },
-  { label: 'Tutoring Services', href: '/services?category=tutor' },
-];
+/* The services column is READ FROM THE DB, not written here (20260905120000).
+   It used to be five hardcoded entries — Electrician, Plumbing, Home Cleaning, Tiffin, Tutoring —
+   each pointing at `/services?category=<slug>`, a parameter /services has never read. So it was
+   five links to the same page, advertising five trades that are not launched. Now it lists exactly the live categories and routes them through categoryHref(), the
+   same function the directory tiles use, so a lead category lands on its own flow rather than a
+   checkout. Switching the next service on from /admin/categories updates this column too. */
 
 /* Item 22 — a link that goes somewhere unrelated is worse than one that admits it isn't built.
    Seven of these nine pointed at /how-it-works, so "Privacy Policy" quietly delivered the
@@ -75,6 +76,17 @@ function FooterItem({ item }: { item: FooterLink }) {
 export default function Footer() {
   const { user, profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
+  const [services, setServices] = useState<CategoryRow[]>([]);
+
+  /* Signed out this column is not rendered at all (see `signedOut` below), so there is nothing to
+     fetch for. Skipping the request there also keeps the sign-in page from firing a query it will
+     throw away on every load. */
+  useEffect(() => {
+    if (!user || isAdmin) return;
+    let on = true;
+    fetchLiveCategories().then((list) => { if (on) setServices(list); });
+    return () => { on = false; };
+  }, [user, isAdmin]);
   /* Signed out, every real link in this footer is gated — the five service links, How It Works,
      and Become a Provider — so each one would land the visitor back on the sign-in page they came
      from. Same rule as the navbar: drop them rather than signpost dishonestly.
@@ -84,6 +96,7 @@ export default function Footer() {
      so they promise nothing they can't deliver — and any link explicitly marked `public`, which
      means AuthGate lets it through and it will render rather than bounce. */
   const signedOut = !user;
+  const showServices = !signedOut && services.length > 0;
   // Insert it where it has always been (third), so the ordering doesn't shuffle for everyone else.
   const companyLinks = (isAdmin ? company : [...company.slice(0, 2), becomeProvider, ...company.slice(2)])
     .filter((c) => !signedOut || !c.href || c.public);
@@ -91,9 +104,11 @@ export default function Footer() {
   return (
     <footer style={{ backgroundColor: '#0d1b4b' }}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-        {/* Three columns signed out, four signed in — dropping Popular Services without this
-            would leave a hole in the grid rather than a tighter footer. */}
-        <div className={`grid grid-cols-1 md:grid-cols-2 gap-10 ${signedOut ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
+        {/* Three columns without the services list, four with it — dropping that column without
+            this would leave a hole in the grid rather than a tighter footer. Keyed on what is
+            actually rendered, not just on `signedOut`: an admin never fetches the catalogue, and
+            the list is empty for a beat on first paint. */}
+        <div className={`grid grid-cols-1 md:grid-cols-2 gap-10 ${showServices ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
           {/* Brand */}
           <div>
             <Link href={user ? '/' : '/auth/signin'} className="flex items-center gap-2 mb-4">
@@ -116,16 +131,17 @@ export default function Footer() {
             </div>
           </div>
 
-          {/* Popular Services — every entry deep-links into /services, so the whole column goes
-              when there is no session to reach it with. */}
-          {!signedOut && (
+          {/* Services — the live catalogue, deep-linked. The whole column goes when there is no
+              session to reach it with, and when the catalogue is empty or has not loaded: a
+              heading over nothing is worse than a tighter footer. */}
+          {showServices && (
             <div>
-              <h3 className="text-white font-semibold mb-5">Popular Services</h3>
+              <h3 className="text-white font-semibold mb-5">Services</h3>
               <ul className="space-y-3">
-                {popularServices.map((s) => (
-                  <li key={s.href}>
-                    <Link href={s.href} className="text-sm text-blue-200/70 hover:text-white transition-colors">
-                      {s.label}
+                {services.map((c) => (
+                  <li key={c.slug}>
+                    <Link href={categoryHref(c)} className="text-sm text-blue-200/70 hover:text-white transition-colors">
+                      {c.name}
                     </Link>
                   </li>
                 ))}
