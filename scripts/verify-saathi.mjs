@@ -687,6 +687,117 @@ if (!ladderErr && (ladder ?? []).length === 5 && ladder.some((t) => t.goods_limi
   ok(`the ladder is public and complete signed out: ${ladder.map((t) => t.label).join(' → ')}, topping out uncapped`);
 } else no('the tier ladder is not publicly readable: ' + (errMsg(ladderErr) || `${(ladder ?? []).length} rows`));
 
+// ------------------------------------------------- (o) the errand has a real position
+console.log('\n[o] 🔴 an errand gets a REAL position — and one we cannot place is refused');
+
+/* WHAT THESE GUARD (20260906120000). The posting form never sent p_pickup_lat/p_pickup_lng, so
+   pickup_geo was NULL on every errand ever posted — measured on this database: 3 errands, 3
+   pincodes, 0 geos. Every geo clause was written `e.pickup_geo IS NULL OR ST_DWithin(...)`, and
+   with a NULL geo that is not a loose filter, it is NO filter: wave 1, meant to give the ten
+   nearest proven runners a head start inside 5 km, was notifying the top ten runners in India.
+   Nothing failed, nothing logged, and the feed still said "Nothing open within 15 km". */
+
+// A device fix stands on its own — no pincode needed, and it is recorded as measured, not derived.
+const { data: gpsId, error: gpsErr } = await post(customer, { p_pickup_pincode: null });
+if (gpsErr) no('a GPS-only errand was refused: ' + errMsg(gpsErr));
+else {
+  track(gpsId);
+  const { data: g } = await service.from('errands')
+    .select('pickup_lat, pickup_lng, pickup_pincode, pickup_geo_source').eq('id', gpsId).maybeSingle();
+  if (g?.pickup_geo_source === 'device' && Number(g.pickup_lat).toFixed(5) === BASE.lat.toFixed(5)) {
+    ok('a device fix posts with no pincode at all, and is stored as the coordinates given');
+  } else no(`the device fix was not stored as given: ${JSON.stringify(g)}`);
+  if (g && g.pickup_geo_source === 'device') ok('…and marked `device`, so a measured fix stays distinguishable from a derived one');
+}
+
+/* The pincode path still works, and lands somewhere DIFFERENT from the device fix — which is the
+   whole reason the device fix is preferred. Compared against resolve_pincode's own answer rather
+   than a hardcoded pair, so this cannot drift into asserting fabricated coordinates. */
+const { data: anchorRows } = await service.rpc('resolve_pincode', { p_pincode: '400064' });
+const anchor = Array.isArray(anchorRows) ? anchorRows[0] : anchorRows;
+const { data: pinId, error: pinErr } = await post(customer, { p_pickup_lat: null, p_pickup_lng: null });
+if (pinErr) no('a pincode-only errand was refused: ' + errMsg(pinErr));
+else {
+  track(pinId);
+  const { data: p } = await service.from('errands')
+    .select('pickup_lat, pickup_lng, pickup_geo_source').eq('id', pinId).maybeSingle();
+  if (p?.pickup_geo_source === 'pincode' && anchor
+      && Number(p.pickup_lat).toFixed(4) === Number(anchor.lat).toFixed(4)) {
+    ok('no fix, a pincode: the SERVER resolves it — the client never decides where the errand is');
+  } else no(`the pincode fallback did not place the errand on resolve_pincode's anchor: ${JSON.stringify(p)}`);
+  if (p && Number(p.pickup_lat).toFixed(4) !== BASE.lat.toFixed(4)) {
+    ok(`…and it is ~${Math.round(Math.abs(Number(p.pickup_lat) - BASE.lat) * 111)} km off the device fix — which is why the device fix goes first`);
+  } else no('the pincode centroid and the device fix landed on the same point — one of them is not real');
+}
+
+// Neither. This used to post happily and then reach everybody.
+const { error: nowhereErr } = await post(customer, {
+  p_pickup_lat: null, p_pickup_lng: null, p_pickup_pincode: null,
+});
+if (/could not place/i.test(errMsg(nowhereErr))) ok('an errand with no fix and no pincode is refused, in those words');
+else no('🔴 a placeless errand was accepted: ' + (errMsg(nowhereErr) || 'no error at all'));
+
+// Half a coordinate is not half a position — pickup_geo's generated expression would drop it.
+const { error: halfErr } = await post(customer, { p_pickup_lng: null, p_pickup_pincode: null });
+if (/could not place/i.test(errMsg(halfErr))) ok('a latitude without a longitude is refused, not stored as a half-fix');
+else no('🔴 a half coordinate was accepted: ' + (errMsg(halfErr) || 'no error at all'));
+
+// A pincode we have no supply anywhere near cannot be invented into a location.
+const { error: voidErr } = await post(customer, {
+  p_pickup_lat: null, p_pickup_lng: null, p_pickup_pincode: '999999',
+});
+if (/could not place/i.test(errMsg(voidErr))) ok('an uncovered pincode is refused rather than guessed at');
+else no('🔴 an uncovered pincode produced a location: ' + (errMsg(voidErr) || 'no error at all'));
+
+/* THE PAYOFF. A row with no geo — inserted straight past post_errand, the way the 3 rows already
+   in this table got there — must now reach NOBODY. Before this migration dispatch returned every
+   qualifying runner on the platform for exactly this row. */
+const { data: placeless } = await service.from('errands').insert({
+  customer_id: customerId, category_id: saathi.id,
+  title: 'VERIFY-SAATHI placeless fixture', description: 'no geo — safe to delete.',
+  errand_fee: 55, goods_estimate: 0, pickup_address: ADDRESS, pickup_pincode: '400064',
+}).select('id').maybeSingle();
+/* Counted through a helper that THROWS on a query error rather than returning a tidy zero.
+   The first version of this selected a column errand_dispatch_log does not have (`id` — its key
+   is (errand_id, runner_id)), so PostgREST 400'd, `count` came back undefined, and `?? 0` read
+   that as "nobody was told". The no-geo assertion below passed while proving nothing; only the
+   control underneath it failed and gave the harness away. A count that cannot distinguish an
+   empty result from a broken query is not evidence. */
+const dispatchedTo = async (errandId, runnerId = null) => {
+  let q = service.from('errand_dispatch_log')
+    .select('errand_id', { count: 'exact', head: true }).eq('errand_id', errandId);
+  if (runnerId) q = q.eq('runner_id', runnerId);
+  const { count, error } = await q;
+  if (error) throw new Error('dispatch-log count failed: ' + errMsg(error));
+  return count ?? 0;
+};
+
+if (!placeless?.id) no('could not insert the placeless fixture');
+else {
+  track(placeless.id);
+  // Wave 3: 40 km, no top_only gate — the widest rung, so a miss here is the radius, not the tier.
+  await service.rpc('dispatch_errand_wave', { p_errand_id: placeless.id, p_wave: 3 });
+  const told = await dispatchedTo(placeless.id);
+  if (told === 0) ok('🔴 an errand with no geo now reaches NOBODY — the wave ladder stopped being decorative');
+  else no(`🔴 a placeless errand was dispatched to ${told} runner(s) — the null escape is back`);
+
+  /* The control. Without it the check above passes just as well when dispatch is broken for
+     everyone — counted off the log rather than the wave's return value, because post_errand
+     already fired wave 1 inline and the dedupe would make wave 3 return 0 for a runner it
+     already told. */
+  if (gpsId) {
+    await service.rpc('dispatch_errand_wave', { p_errand_id: gpsId, p_wave: 3 });
+    const near = await dispatchedTo(gpsId, runnerRow.id);
+    if (near > 0) ok('…while the placed errand ~1 km away DID reach the runner — the filter is the geo, not a dead query');
+    else no('the nearby placed errand reached nobody either — dispatch is broken for everyone');
+  }
+
+  const { data: feed } = await runner.rpc('open_errands', { p_radius_km: 40, p_limit: 100 });
+  if (!(feed ?? []).some((r) => r.id === placeless.id)) {
+    ok('and it never appears in a radius-filtered feed that could not have measured it');
+  } else no('🔴 the placeless errand is listed under "within 40 km"');
+}
+
 } catch (e) {
   no('aborted: ' + errMsg(e));
 } finally {
