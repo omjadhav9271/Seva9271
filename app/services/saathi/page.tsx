@@ -19,7 +19,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Footprints, MapPin, Wallet, ArrowRight, ArrowDown, Plus, X, Loader2, Info, Bike, ShieldCheck,
+  Footprints, MapPin, Wallet, ArrowRight, Plus, X, Loader2, Info, Bike, ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -46,22 +46,20 @@ export default function SaathiPage() {
   const [goods, setGoods] = useState('0');
   const [pickup, setPickup] = useState('');
   const [pincode, setPincode] = useState('');
+  /* No `drop`/`dropPincode`/`twoStop` any more. The errands table keeps its drop_* columns and
+     post_errand still accepts them — existing errands carry a second stop and every read surface
+     renders it (saathi/[id] already says `drop_address ? 'First stop' : 'Address'`), and narrowing
+     the RPC would be a destructive migration for no gain. What changed is that this form no longer
+     ASKS: the second stop is prose in the details now. See the block comment on the location card. */
   /* The device fix, when the customer gives us one. This — not the pincode — is what the wave
      ladder ranks on: dispatch matches at 5 / 15 / 40 km, and a 2-5 km locality is not a position
      at the first rung. See 20260906120000, which also stops the server accepting an errand it
      cannot place at all.
 
-     🔴 TWO ends, ONE pin. An A → B errand is posted from whichever end the customer is standing
-     at, so both stops offer the button — but a fix means "where I am now" and nobody is in two
-     places. Pinning one clears the other; the exclusion lives here because neither child can see
-     the other. Server-side, 20260907120000 anchors dispatch on COALESCE(pickup, drop). */
+     ONE pin, because dispatch asks one question of it: who is near enough to tell? The two-ended
+     version this replaced let the customer pin either stop and cleared the other — correct, and
+     still pointless, because both ended up feeding the same single anchor. */
   const [pickupFix, setPickupFix] = useState<ErrandFix | null>(null);
-  const [dropFix, setDropFix] = useState<ErrandFix | null>(null);
-  const pinPickup = (f: ErrandFix | null) => { setPickupFix(f); if (f) setDropFix(null); };
-  const pinDrop = (f: ErrandFix | null) => { setDropFix(f); if (f) setPickupFix(null); };
-  const [drop, setDrop] = useState('');
-  const [dropPincode, setDropPincode] = useState('');
-  const [twoStop, setTwoStop] = useState(false);
 
   const load = useCallback(async () => {
     const [rows, rid] = await Promise.all([fetchMyErrands(), fetchMyRunnerId()]);
@@ -96,13 +94,9 @@ export default function SaathiPage() {
     const feeNum = Number(fee), goodsNum = Number(goods || 0);
     if (!Number.isFinite(feeNum) || feeNum <= 0) { setError('Offer the runner a fee.'); return; }
     /* Caught here only to save a round trip; post_errand refuses a placeless errand regardless,
-       and it is the one that can tell an unresolvable pincode from a missing one. EITHER stop
-       satisfies this — the customer standing at the drop is the case that made both ends offer
-       the button in the first place. */
-    const placeable = pickupFix || pincode.trim()
-      || (twoStop && (dropFix || dropPincode.trim()));
-    if (!placeable) {
-      setError('We need somewhere to start from — use your location at either stop, or enter a pincode.');
+       and it is the one that can tell an unresolvable pincode from a missing one. */
+    if (!pickupFix && !pincode.trim()) {
+      setError('We need to know where to send someone — use your location, or enter a pincode.');
       return;
     }
     setPosting(true);
@@ -113,20 +107,16 @@ export default function SaathiPage() {
       /* The whole point of this change. Absent these, pickup_geo was NULL on every errand ever
          posted and the dispatch radius filtered nothing — see 20260906120000. */
       pickupLat: pickupFix?.lat ?? null, pickupLng: pickupFix?.lng ?? null,
-      dropAddress: twoStop ? (drop.trim() || null) : null,
-      dropPincode: twoStop ? (dropPincode.trim() || null) : null,
-      dropLat: twoStop ? (dropFix?.lat ?? null) : null,
-      dropLng: twoStop ? (dropFix?.lng ?? null) : null,
     });
     setPosting(false);
     if (err) { setError(err); return; }
     setShowForm(false);
-    setTitle(''); setDescription(''); setPickup(''); setDrop('');
+    setTitle(''); setDescription(''); setPickup('');
     /* Cleared, not kept. A fix is a statement about where you are NOW, and reusing an hour-old one
        for the next errand is how a customer posts from the office and gets matched to runners near
        their flat. Closing the form unmounts the control, so reopening silently takes a fresh fix
        when the permission is already granted — no click lost by dropping this one. */
-    setPickupFix(null); setDropFix(null);
+    setPickupFix(null);
     await load();
     if (typeof data === 'string') router.push(`/services/saathi/${data}`);
   };
@@ -191,12 +181,18 @@ export default function SaathiPage() {
             <div>
               <label htmlFor="errand-desc" className="block text-sm font-medium text-gray-300 mb-1.5">The details</label>
               <textarea
-                id="errand-desc" value={description} onChange={(e) => setDescription(e.target.value)} required rows={3}
-                placeholder="Prescription is under Sharma. They close at 9pm. Ask for the generic if the brand is out."
+                id="errand-desc" value={description} onChange={(e) => setDescription(e.target.value)} required rows={4}
+                placeholder="Prescription is under Sharma. They close at 9pm — then drop it at my flat, Sunrise Apartments B-402. Ask for the generic if the brand is out."
                 className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl px-4 py-3 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-[#FF9933]/50 resize-none"
               />
+              {/* This line carries the second stop now. The form used to ask for stop B as three
+                  structured fields; dispatch never used them (it anchors on ONE point), so they
+                  bought form length and nothing else. The placeholder above models the habit —
+                  it names a destination — because a hint people skim is weaker than an example. */}
               <p className="text-xs text-gray-500 mt-1.5">
-                The runner reads this before deciding. Say what would make them turn back.
+                The runner reads this before deciding, so put the whole job here — including where
+                it needs to go afterwards, and anything that would make them turn back. They can
+                ask you in chat once they take it.
               </p>
             </div>
 
@@ -237,56 +233,39 @@ export default function SaathiPage() {
               </div>
             </div>
 
+            {/* ONE location, because the system only ever asks one question of it: who is near
+                enough to tell? dispatch_errand_wave anchors on a SINGLE point, so the A → B pair
+                this form used to collect fed nothing — three extra fields for a signal that was
+                averaged away before it reached a query.
+
+                And Saathi is not a courier. "Queue at the passport office", "pay my electricity
+                bill", "collect a prescription" have one location and no second stop at all; an
+                A → B structure imposed a delivery shape on the majority case. A destination, when
+                there is one, is a DETAIL of the job — it lives in the details, where the runner
+                already reads it before accepting (runner/page.tsx renders `description` in the
+                feed) and where the counter-offer covers the rest: someone who reads "…then drop it
+                in Thane" and thinks ₹60 is light asks for more before taking it.
+
+                The trade, stated: the feed loses "400053 → 400063", the glance that let a runner
+                judge trip length without reading prose. Distance, fee and description are all on
+                the same row, so it is a read rather than a loss — but it is a read. */}
             <div className="rounded-2xl border border-[#2a2a2a] bg-[#0f0f0f]/40 p-4 sm:p-5">
               <ErrandLocation
-                title={twoStop ? 'Stop A — where they pick it up' : 'Where should they go?'}
-                hint={twoStop ? undefined : 'Your location decides which runners hear about this. The address is what they read after taking it.'}
+                title="Where do you need someone?"
+                hint="This is the only thing we use to find runners near you. Where it goes afterwards — a floor, a gate, who to ask for — belongs in the details above."
                 addressId="errand-pickup" pincodeId="errand-pincode" pincodeAriaLabel="Pincode"
-                locateLabel={twoStop ? "I'm at stop A" : 'Use my location'}
-                locateBenefit={twoStop ? undefined : ' — reaches the runners closest to you'}
+                locateLabel="Use my location"
+                locateBenefit=" — reaches the runners closest to you"
                 address={pickup} onAddress={setPickup} addressRequired
                 addressPlaceholder="Flat 402, Sunrise Apartments, Malad West — near the Shell pump"
-                fix={pickupFix} onFix={pinPickup}
+                fix={pickupFix} onFix={setPickupFix}
                 pincode={pincode} onPincode={setPincode}
                 autoLocate
-                variant={twoStop ? 'outline' : 'primary'}
-                takesPinFrom={twoStop && dropFix ? 'stop B' : undefined}
               />
 
-              {/* The toggle sits between the two stops, never below them. Under stop B it asked the
-                  customer to scroll past a section to reach the control that created it — the
-                  reading order said "here is B; now decide whether you wanted B". */}
-              <label className="inline-flex items-center gap-2 text-sm text-gray-400 cursor-pointer mt-5">
-                <input type="checkbox" checked={twoStop} onChange={(e) => setTwoStop(e.target.checked)} className="accent-[#FF9933]" />
-                It needs a second stop (A → B)
-              </label>
-
-              {twoStop && (
-                <>
-                  {/* The arrow does the explaining a second heading would otherwise have to. */}
-                  <div className="flex items-center gap-3 mt-4 mb-5" aria-hidden="true">
-                    <div className="h-px flex-1 bg-[#2a2a2a]" />
-                    <ArrowDown className="w-4 h-4 text-gray-600" />
-                    <div className="h-px flex-1 bg-[#2a2a2a]" />
-                  </div>
-
-                  <ErrandLocation
-                    title="Stop B — where it goes"
-                    addressId="errand-drop" pincodeId="errand-drop-pincode" pincodeAriaLabel="Drop pincode"
-                    locateLabel="I'm at stop B"
-                    address={drop} onAddress={setDrop}
-                    addressPlaceholder="Office reception, Nirlon Knowledge Park, Goregaon East"
-                    fix={dropFix} onFix={pinDrop}
-                    pincode={dropPincode} onPincode={setDropPincode}
-                    variant="outline"
-                    takesPinFrom={pickupFix ? 'stop A' : undefined}
-                  />
-                </>
-              )}
-
-              {/* The reveal rule, said where the addresses are being typed rather than in a policy
-                  page — and worth restating now that a precise fix is collected at both ends. */}
-              <p className="text-xs text-gray-500 mt-3 flex items-start gap-1.5">
+              {/* The reveal rule, said where the address is being typed rather than in a policy
+                  page — and worth restating now that a precise fix is collected. */}
+              <p className="text-xs text-gray-500 mt-4 flex items-start gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-teal-400" />
                 Runners are matched by distance, but see only the pincode — never your address or
                 your exact location — until one of them takes the errand. It then goes to that

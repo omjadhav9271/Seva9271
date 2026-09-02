@@ -7,7 +7,7 @@ import {
   type AccuracyVerdict,
 } from '@/lib/matching';
 
-/* ONE END of an errand: where you are, then what to call it, then the fallback.
+/* WHERE THE ERRAND IS: where you are, then what to call it, then the fallback.
  *
  * ── THE ORDER IS THE ARGUMENT ───────────────────────────────────────────────────────────────
  * Device fix → address → pincode, top to bottom. The address is for the RUNNER, after they
@@ -15,16 +15,14 @@ import {
  * about the errand, at a 5 km first rung. Asking for the prose first put the ranking input third
  * on a form most people abandon after the fields they think are required.
  *
- * ── WHY THE SAME COMPONENT SERVES BOTH STOPS ────────────────────────────────────────────────
- * An A → B errand is posted from whichever end the customer is standing at — "collect my parcel
- * from the Apollo and bring it to my office" is written at the office. Giving the button to the
- * pickup alone left half of two-stop customers unable to hand us a position at all.
+ * ── ONE OF THESE PER ERRAND, AND THAT IS THE POINT ──────────────────────────────────────────
+ * A previous version of this form rendered two — stop A and stop B, each with its own fix, held
+ * mutually exclusive because nobody is in two places. It worked and it was still wrong: dispatch
+ * asks ONE question of a position ("who is near enough to tell?") and anchors on a single point,
+ * so the second capture fed nothing but form length. A destination is a detail of the job and
+ * belongs in the details, which the runner reads before accepting.
  *
- * 🔴 But nobody is in two places, so the two ends are MUTUALLY EXCLUSIVE. This component reports
- * a fix upward and the parent clears the other end — enforced there rather than here, because a
- * component that owns one end cannot see the other and should not pretend to.
- *
- * ── AND THE PREFERENCE IS STILL GRADED ──────────────────────────────────────────────────────
+ * ── AND THE PREFERENCE IS GRADED, NOT ASSERTED ──────────────────────────────────────────────
  * A desktop or VPN fix can land tens of km out, which is worse than the pincode it replaced.
  * accuracyVerdict() scores every fix and a poor one is said out loud and pushed back to the
  * pincode. "Prefer GPS" is only true while the GPS is actually better.
@@ -35,13 +33,13 @@ export type ErrandFix = { lat: number; lng: number; accuracyM: number | null };
 export default function ErrandLocation({
   title, hint, addressId, pincodeId, pincodeAriaLabel, locateLabel, locateBenefit,
   address, onAddress, addressPlaceholder, addressRequired = false,
-  fix, onFix, pincode, onPincode, autoLocate = false, takesPinFrom, variant = 'primary',
+  fix, onFix, pincode, onPincode, autoLocate = false,
 }: {
   title: string;
   hint?: string;
   addressId: string;
   pincodeId: string;
-  /** ui-check-saathi finds these fields by aria-label — 'Pincode' / 'Drop pincode'. Keep stable. */
+  /** ui-check-saathi finds this field by aria-label ('Pincode'), not by id. Keep it stable. */
   pincodeAriaLabel: string;
   locateLabel: string;
   locateBenefit?: string;
@@ -53,16 +51,8 @@ export default function ErrandLocation({
   onFix: (next: ErrandFix | null) => void;
   pincode: string;
   onPincode: (next: string) => void;
-  /** Silent prefill when the permission is ALREADY granted. Only the primary end sets this —
-   *  auto-pinning one stop of a two-stop errand would be a guess about where the customer is. */
+  /** Silent prefill when the permission is ALREADY granted — never a prompt. See the effect. */
   autoLocate?: boolean;
-  /** Named for the note we show when taking the pin moves it off the other stop. */
-  takesPinFrom?: string;
-  /* A one-stop errand has one location, so its button is THE primary action and is filled. Two
-     stops means two of these plus a filled "Post the errand" — three saffron blocks stacked, all
-     shouting equally, for a choice where only one can win. Outlined there: still first in its
-     section, still obviously a button, no longer competing with its twin. */
-  variant?: 'primary' | 'outline';
 }) {
   const [locating, setLocating] = useState(false);
   const [resolving, setResolving] = useState(false);
@@ -159,16 +149,14 @@ export default function ErrandLocation({
                     transition-colors disabled:opacity-60 ${
           fix
             ? 'bg-[#22c55e]/10 text-[#22c55e] border border-[#22c55e]/40 hover:bg-[#22c55e]/15'
-            : variant === 'outline'
-              ? 'border border-[#FF9933]/50 text-[#FF9933] hover:bg-[#FF9933]/10'
-              : 'bg-[#FF9933] text-white hover:bg-[#e8872e] shadow-lg shadow-[#FF9933]/20'
+            : 'bg-[#FF9933] text-white hover:bg-[#e8872e] shadow-lg shadow-[#FF9933]/20'
         }`}
       >
         {locating
           ? <><Loader2 className="w-4 h-4 animate-spin" />Finding you…</>
           : fix
             ? <><Crosshair className="w-4 h-4" />Pinned to your location{verdict && <span className={`font-normal ${toneClass}`}>· {verdict.label}</span>}</>
-            : <><Navigation className="w-4 h-4" />{locateLabel}{locateBenefit && <span className={`font-normal hidden sm:inline ${variant === 'outline' ? 'text-[#FF9933]/70' : 'text-white/80'}`}>{locateBenefit}</span>}</>}
+            : <><Navigation className="w-4 h-4" />{locateLabel}{locateBenefit && <span className="font-normal text-white/80 hidden sm:inline">{locateBenefit}</span>}</>}
       </button>
 
       {fix && (
@@ -181,11 +169,6 @@ export default function ErrandLocation({
         </button>
       )}
 
-      {takesPinFrom && !fix && (
-        <p className="text-xs text-gray-500 mt-1.5">
-          You are in one place — pinning this moves the pin off {takesPinFrom}.
-        </p>
-      )}
 
       {blocked && !fix && (
         <p className="text-xs text-amber-400/90 mt-2 flex items-start gap-1.5">

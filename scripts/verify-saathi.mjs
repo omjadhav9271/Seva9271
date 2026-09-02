@@ -798,14 +798,21 @@ else {
   } else no('🔴 the placeless errand is listed under "within 40 km"');
 }
 
-// ------------------------------------------------- (p) posted from the OTHER end
-console.log('\n[p] 🔴 an A → B errand can be posted from stop B');
+// ------------------------------------------------- (p) an errand placed at its drop end
+console.log('\n[p] 🔴 an errand placed only at its drop end still dispatches');
 
-/* 20260906120000 gave the button to the pickup only, reasoning that a fix on the drop stamps the
-   customer's current position — the pickup — onto the wrong end. The premise was wrong: "collect
-   my parcel from the Apollo and bring it to my office" is written AT THE OFFICE, which is the
-   drop. Those customers had no way to give us a position at all. 20260907120000 opens both ends
-   and anchors dispatch on COALESCE(pickup_geo, drop_geo). */
+/* ⚠️ THE CUSTOMER FORM NO LONGER COLLECTS A SECOND STOP. It asks for one location — the anchor
+   dispatch actually uses — and a destination is prose in the details. So this section is not
+   covering a screen any more; it covers the RPC and the anchor underneath it, which still matter:
+
+     - errands posted before that change carry drop_* data, and every read surface renders it;
+     - post_errand keeps the 12-arg signature (narrowing it is a destructive migration for no
+       gain) so any caller can still place an errand at its drop end;
+     - dispatch and open_errands anchor on COALESCE(pickup_geo, drop_geo), and if that COALESCE
+       ever regressed those legacy rows would silently stop being dispatchable.
+
+   Do not delete these because the form stopped offering it — the data and the code paths are
+   still live. See 20260907120000. */
 
 const { data: dropId, error: dropErr } = await post(customer, {
   p_pickup_lat: null, p_pickup_lng: null, p_pickup_pincode: null,   // stop A: prose only
@@ -818,7 +825,7 @@ else {
   const { data: d } = await service.from('errands')
     .select('pickup_lat, pickup_geo_source, drop_lat, drop_geo_source').eq('id', dropId).maybeSingle();
   if (d?.drop_geo_source === 'device' && d.pickup_lat === null) {
-    ok('the customer standing at stop B posts fine with stop A as prose only');
+    ok('an errand placed only at its drop end is accepted — legacy rows and API callers still work');
   } else no(`stop B did not carry the fix on its own: ${JSON.stringify(d)}`);
 
   /* The point of the COALESCE anchor: unplaceable at A, this still has to reach runners. Before
