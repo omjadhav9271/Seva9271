@@ -19,14 +19,14 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Footprints, MapPin, Wallet, ArrowRight, Plus, X, Loader2, Info, Bike,
+  Footprints, MapPin, Wallet, ArrowRight, ArrowDown, Plus, X, Loader2, Info, Bike, ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import {
   fetchMyErrands, fetchMyRunnerId, postErrand, ERRAND_STATUS, rupees,
   type ErrandRow,
 } from '@/lib/errands';
-import ErrandPickupLocation, { type PickupFix } from '@/components/errand-pickup-location';
+import ErrandLocation, { type ErrandFix } from '@/components/errand-location';
 import { supabase } from '@/lib/supabase';
 
 export default function SaathiPage() {
@@ -49,8 +49,16 @@ export default function SaathiPage() {
   /* The device fix, when the customer gives us one. This — not the pincode — is what the wave
      ladder ranks on: dispatch matches at 5 / 15 / 40 km, and a 2-5 km locality is not a position
      at the first rung. See 20260906120000, which also stops the server accepting an errand it
-     cannot place at all. */
-  const [fix, setFix] = useState<PickupFix | null>(null);
+     cannot place at all.
+
+     🔴 TWO ends, ONE pin. An A → B errand is posted from whichever end the customer is standing
+     at, so both stops offer the button — but a fix means "where I am now" and nobody is in two
+     places. Pinning one clears the other; the exclusion lives here because neither child can see
+     the other. Server-side, 20260907120000 anchors dispatch on COALESCE(pickup, drop). */
+  const [pickupFix, setPickupFix] = useState<ErrandFix | null>(null);
+  const [dropFix, setDropFix] = useState<ErrandFix | null>(null);
+  const pinPickup = (f: ErrandFix | null) => { setPickupFix(f); if (f) setDropFix(null); };
+  const pinDrop = (f: ErrandFix | null) => { setDropFix(f); if (f) setPickupFix(null); };
   const [drop, setDrop] = useState('');
   const [dropPincode, setDropPincode] = useState('');
   const [twoStop, setTwoStop] = useState(false);
@@ -88,9 +96,13 @@ export default function SaathiPage() {
     const feeNum = Number(fee), goodsNum = Number(goods || 0);
     if (!Number.isFinite(feeNum) || feeNum <= 0) { setError('Offer the runner a fee.'); return; }
     /* Caught here only to save a round trip; post_errand refuses a placeless errand regardless,
-       and it is the one that can tell an unresolvable pincode from a missing one. */
-    if (!fix && !pincode.trim()) {
-      setError('We need to know where to start — use your location, or enter the pickup pincode.');
+       and it is the one that can tell an unresolvable pincode from a missing one. EITHER stop
+       satisfies this — the customer standing at the drop is the case that made both ends offer
+       the button in the first place. */
+    const placeable = pickupFix || pincode.trim()
+      || (twoStop && (dropFix || dropPincode.trim()));
+    if (!placeable) {
+      setError('We need somewhere to start from — use your location at either stop, or enter a pincode.');
       return;
     }
     setPosting(true);
@@ -100,9 +112,11 @@ export default function SaathiPage() {
       pickupAddress: pickup.trim() || null, pickupPincode: pincode.trim() || null,
       /* The whole point of this change. Absent these, pickup_geo was NULL on every errand ever
          posted and the dispatch radius filtered nothing — see 20260906120000. */
-      pickupLat: fix?.lat ?? null, pickupLng: fix?.lng ?? null,
+      pickupLat: pickupFix?.lat ?? null, pickupLng: pickupFix?.lng ?? null,
       dropAddress: twoStop ? (drop.trim() || null) : null,
       dropPincode: twoStop ? (dropPincode.trim() || null) : null,
+      dropLat: twoStop ? (dropFix?.lat ?? null) : null,
+      dropLng: twoStop ? (dropFix?.lng ?? null) : null,
     });
     setPosting(false);
     if (err) { setError(err); return; }
@@ -112,7 +126,7 @@ export default function SaathiPage() {
        for the next errand is how a customer posts from the office and gets matched to runners near
        their flat. Closing the form unmounts the control, so reopening silently takes a fresh fix
        when the permission is already granted — no click lost by dropping this one. */
-    setFix(null);
+    setPickupFix(null); setDropFix(null);
     await load();
     if (typeof data === 'string') router.push(`/services/saathi/${data}`);
   };
@@ -223,51 +237,62 @@ export default function SaathiPage() {
               </div>
             </div>
 
-            <div>
-              <label htmlFor="errand-pickup" className="block text-sm font-medium text-gray-300 mb-1.5">
-                Where should they go?
-              </label>
-              <input
-                id="errand-pickup" value={pickup} onChange={(e) => setPickup(e.target.value)} required
-                placeholder="Flat 402, Sunrise Apartments, Malad West — near the Shell pump"
-                className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl px-4 py-3 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-[#FF9933]/50"
-              />
-              {/* The address above is for the RUNNER, after they accept. This is for the MATCHING,
-                  and the two are not the same thing — "Flat 402, near the Shell pump" is a place a
-                  person can find and not one a database can rank from. */}
-              <ErrandPickupLocation
-                fix={fix} onFix={setFix} pincode={pincode} onPincode={setPincode}
+            <div className="rounded-2xl border border-[#2a2a2a] bg-[#0f0f0f]/40 p-4 sm:p-5">
+              <ErrandLocation
+                title={twoStop ? 'Stop A — where they pick it up' : 'Where should they go?'}
+                hint={twoStop ? undefined : 'Your location decides which runners hear about this. The address is what they read after taking it.'}
+                addressId="errand-pickup" pincodeId="errand-pincode" pincodeAriaLabel="Pincode"
+                locateLabel={twoStop ? "I'm at stop A" : 'Use my location'}
+                locateBenefit={twoStop ? undefined : ' — reaches the runners closest to you'}
+                address={pickup} onAddress={setPickup} addressRequired
+                addressPlaceholder="Flat 402, Sunrise Apartments, Malad West — near the Shell pump"
+                fix={pickupFix} onFix={pinPickup}
+                pincode={pincode} onPincode={setPincode}
+                autoLocate
+                variant={twoStop ? 'outline' : 'primary'}
+                takesPinFrom={twoStop && dropFix ? 'stop B' : undefined}
               />
 
-              <label className="inline-flex items-center gap-2 text-sm text-gray-400 cursor-pointer mt-4">
+              {/* The toggle sits between the two stops, never below them. Under stop B it asked the
+                  customer to scroll past a section to reach the control that created it — the
+                  reading order said "here is B; now decide whether you wanted B". */}
+              <label className="inline-flex items-center gap-2 text-sm text-gray-400 cursor-pointer mt-5">
                 <input type="checkbox" checked={twoStop} onChange={(e) => setTwoStop(e.target.checked)} className="accent-[#FF9933]" />
                 It needs a second stop (A → B)
               </label>
-            </div>
 
-            {twoStop && (
-              <div>
-                {/* NO "use my location" button here, deliberately. Dispatch matches on pickup_geo
-                  alone — drop_geo does not exist in any migration — so a device fix would buy
-                  nothing, and it would buy it by stamping the customer's CURRENT position (which
-                  is the pickup) onto the drop. An address and a pincode are the honest inputs for
-                  an end of the trip the customer is not standing at. */}
-              <label htmlFor="errand-drop" className="block text-sm font-medium text-gray-300 mb-1.5">…and then where?</label>
-                <input
-                  id="errand-drop" value={drop} onChange={(e) => setDrop(e.target.value)}
-                  placeholder="Office reception, Nirlon Knowledge Park, Goregaon East"
-                  className="w-full bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl px-4 py-3 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-[#FF9933]/50"
-                />
-                <label htmlFor="errand-drop-pincode" className="block text-sm font-medium text-gray-300 mt-3 mb-1.5">
-                  Pincode
-                </label>
-                <input
-                  id="errand-drop-pincode" value={dropPincode} onChange={(e) => setDropPincode(e.target.value)}
-                  inputMode="numeric" maxLength={6} placeholder="400064" aria-label="Drop pincode"
-                  className="w-32 bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl px-4 py-2.5 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-[#FF9933]/50"
-                />
-              </div>
-            )}
+              {twoStop && (
+                <>
+                  {/* The arrow does the explaining a second heading would otherwise have to. */}
+                  <div className="flex items-center gap-3 mt-4 mb-5" aria-hidden="true">
+                    <div className="h-px flex-1 bg-[#2a2a2a]" />
+                    <ArrowDown className="w-4 h-4 text-gray-600" />
+                    <div className="h-px flex-1 bg-[#2a2a2a]" />
+                  </div>
+
+                  <ErrandLocation
+                    title="Stop B — where it goes"
+                    addressId="errand-drop" pincodeId="errand-drop-pincode" pincodeAriaLabel="Drop pincode"
+                    locateLabel="I'm at stop B"
+                    address={drop} onAddress={setDrop}
+                    addressPlaceholder="Office reception, Nirlon Knowledge Park, Goregaon East"
+                    fix={dropFix} onFix={pinDrop}
+                    pincode={dropPincode} onPincode={setDropPincode}
+                    variant="outline"
+                    takesPinFrom={pickupFix ? 'stop A' : undefined}
+                  />
+                </>
+              )}
+
+              {/* The reveal rule, said where the addresses are being typed rather than in a policy
+                  page — and worth restating now that a precise fix is collected at both ends. */}
+              <p className="text-xs text-gray-500 mt-3 flex items-start gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-teal-400" />
+                Runners are matched by distance, but see only the pincode — never your address or
+                your exact location — until one of them takes the errand. It then goes to that
+                person alone.
+              </p>
+            </div>
 
             {error && (
               <p className="text-sm text-red-300 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3">{error}</p>

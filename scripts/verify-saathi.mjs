@@ -798,6 +798,52 @@ else {
   } else no('🔴 the placeless errand is listed under "within 40 km"');
 }
 
+// ------------------------------------------------- (p) posted from the OTHER end
+console.log('\n[p] 🔴 an A → B errand can be posted from stop B');
+
+/* 20260906120000 gave the button to the pickup only, reasoning that a fix on the drop stamps the
+   customer's current position — the pickup — onto the wrong end. The premise was wrong: "collect
+   my parcel from the Apollo and bring it to my office" is written AT THE OFFICE, which is the
+   drop. Those customers had no way to give us a position at all. 20260907120000 opens both ends
+   and anchors dispatch on COALESCE(pickup_geo, drop_geo). */
+
+const { data: dropId, error: dropErr } = await post(customer, {
+  p_pickup_lat: null, p_pickup_lng: null, p_pickup_pincode: null,   // stop A: prose only
+  p_drop_address: 'Office reception — VERIFY-SAATHI stop B',
+  p_drop_lat: BASE.lat, p_drop_lng: BASE.lng,                        // stop B: the device fix
+});
+if (dropErr) no('an errand placed only at stop B was refused: ' + errMsg(dropErr));
+else {
+  track(dropId);
+  const { data: d } = await service.from('errands')
+    .select('pickup_lat, pickup_geo_source, drop_lat, drop_geo_source').eq('id', dropId).maybeSingle();
+  if (d?.drop_geo_source === 'device' && d.pickup_lat === null) {
+    ok('the customer standing at stop B posts fine with stop A as prose only');
+  } else no(`stop B did not carry the fix on its own: ${JSON.stringify(d)}`);
+
+  /* The point of the COALESCE anchor: unplaceable at A, this still has to reach runners. Before
+     20260907120000 it could not even be posted, and had it been, dispatch would have found no
+     anchor and told nobody. */
+  await service.rpc('dispatch_errand_wave', { p_errand_id: dropId, p_wave: 3 });
+  const reached = await dispatchedTo(dropId, runnerRow.id);
+  if (reached > 0) ok('🔴 and it still reaches the runner — dispatch anchors on whichever end we could place');
+  else no('a drop-anchored errand reached nobody — the COALESCE anchor is not working');
+
+  const { data: dropFeed } = await runner.rpc('open_errands', { p_radius_km: 40, p_limit: 100 });
+  const row = (dropFeed ?? []).find((r) => r.id === dropId);
+  if (row && row.distance_km !== null) {
+    ok(`the feed measures it from that same anchor (${row.distance_km} km) — the chip and the number agree`);
+  } else no('the drop-anchored errand has no distance in the feed it was filtered into');
+}
+
+// Neither end placeable is still refused — opening the drop did not reopen the hole.
+const { error: bothErr } = await post(customer, {
+  p_pickup_lat: null, p_pickup_lng: null, p_pickup_pincode: null,
+  p_drop_address: 'Somewhere', p_drop_lat: null, p_drop_lng: null, p_drop_pincode: null,
+});
+if (/could not place/i.test(errMsg(bothErr))) ok('an errand placeable at NEITHER end is still refused');
+else no('🔴 an errand with no position at either end was accepted: ' + (errMsg(bothErr) || 'no error'));
+
 } catch (e) {
   no('aborted: ' + errMsg(e));
 } finally {
