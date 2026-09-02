@@ -189,10 +189,15 @@ export default function SaathiPage() {
                   structured fields; dispatch never used them (it anchors on ONE point), so they
                   bought form length and nothing else. The placeholder above models the habit —
                   it names a destination — because a hint people skim is weaker than an example. */}
+              {/* 🔴 Do NOT put "they can ask you in chat" back here until an errand HAS a chat.
+                  `messages` is keyed on booking_id, <BookingChat> is mounted only on
+                  /bookings/[id], and Saathi deliberately creates no booking — so once a runner
+                  accepts, there is no in-product channel between the two of them at all, and
+                  runner_public_profile carries no phone either. This field is the whole handover. */}
               <p className="text-xs text-gray-500 mt-1.5">
                 The runner reads this before deciding, so put the whole job here — including where
-                it needs to go afterwards, and anything that would make them turn back. They can
-                ask you in chat once they take it.
+                it needs to go afterwards, and anything that would make them turn back. They have no
+                way to ask you once they set off, so leave nothing out.
               </p>
             </div>
 
