@@ -32,6 +32,18 @@ const customerLinks = [
   { href: '/become-provider', label: 'Become a Provider' },
 ];
 
+/* A provider's own working surface. Saathi's runner feed had NO route into it from anywhere in the
+   chrome: the nav offered Services and Providers, and the provider home card pointed at bookings —
+   the escrow flow, not this one. The only way in was a conditional button on the CUSTOMER-facing
+   Saathi page, two clicks deep, which is a strange place to hide the screen where a runner earns.
+
+   Shown to every provider rather than only to Saathi runners: `isProvider` is already in context
+   and a per-category check would need another round trip on every page render. A non-runner who
+   follows it gets the honest "Run errands on Seva" explainer and a route into applying. */
+const providerLinks = [
+  { href: '/services/saathi/runner', label: 'Run errands' },
+];
+
 // An admin is not a customer with extra buttons. They never book, never hold a wallet balance and
 // certainly never "Become a Provider" — offering those is noise that also implies capabilities the
 // account does not have. Give them the three surfaces they actually work in.
@@ -88,7 +100,7 @@ export default function Navbar() {
      "Loading…" during that same window anyway. */
   const links = !user ? []
     : isAdmin ? adminLinks
-    : isProvider ? navLinks
+    : isProvider ? [...navLinks, ...providerLinks]
     : [...navLinks, ...customerLinks];
 
   const walletRef = useRef<HTMLDivElement>(null);

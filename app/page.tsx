@@ -32,7 +32,24 @@ import {
   CalendarClock, Wallet, AlertTriangle, FileCheck, Briefcase, ChevronRight,
 } from 'lucide-react';
 
-const popularTags = ['Electrician', 'Plumber', 'Cleaning', 'Cook', 'Tutor', 'Farm Fresh'];
+/* WHAT THESE CHIPS USED TO BE: ['Electrician', 'Plumber', 'Cleaning', 'Cook', 'Tutor',
+   'Farm Fresh'] — six categories, none of them live, each linking to /providers?q=<name>. A first
+   time visitor's most likely first click therefore landed on "No providers found", on a page that
+   simultaneously boasted 1,085 verified providers. /services, /become-provider and the admin
+   board all size themselves by `is_live` (20260905120000); the hero was the one surface that
+   never got the memo.
+
+   With one service live, the right chips are not categories at all — they are the JOBS that
+   service does, because "Queue for me" tells a first-time visitor what Saathi is in a way the
+   word "Saathi" cannot. They link into the errand flow, which is the only thing that can actually
+   be bought today. When a second service opens, this falls back to naming the live services. */
+const ERRAND_PROMPTS = [
+  'Collect a parcel',
+  'Queue for me',
+  'Pay a bill',
+  'Drop something off',
+  'Pick up medicines',
+];
 
 const firstName = (full: string | null | undefined): string => {
   const n = (full ?? '').trim().split(/\s+/)[0];
@@ -220,18 +237,35 @@ export default function Home() {
             </div>
           </form>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-sm text-gray-500">Popular:</span>
-            {popularTags.map((tag) => (
-              <Link
-                key={tag}
-                href={`/providers?q=${tag.toLowerCase()}`}
-                className="text-sm px-3 py-1.5 border border-[#2a2a2a] rounded-lg text-gray-300 hover:border-[#FF9933]/50 hover:text-[#FF9933] transition-all duration-200"
-              >
-                {tag}
-              </Link>
-            ))}
-          </div>
+          {/* Sized by what is actually live — see the note on ERRAND_PROMPTS. Until stats load we
+              render nothing rather than a guess: a chip that appears and then changes what it
+              means is worse than one that arrives a beat late. */}
+          {stats && stats.categories > 0 && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm text-gray-500">
+                {stats.categories === 1 ? 'Try:' : 'Popular:'}
+              </span>
+              {stats.categories === 1
+                ? ERRAND_PROMPTS.map((prompt) => (
+                    <Link
+                      key={prompt}
+                      href="/services/saathi"
+                      className="text-sm px-3 py-1.5 border border-[#2a2a2a] rounded-lg text-gray-300 hover:border-[#FF9933]/50 hover:text-[#FF9933] transition-all duration-200"
+                    >
+                      {prompt}
+                    </Link>
+                  ))
+                : stats.serviceNames.map((name) => (
+                    <Link
+                      key={name}
+                      href={`/providers?q=${encodeURIComponent(name.toLowerCase())}`}
+                      className="text-sm px-3 py-1.5 border border-[#2a2a2a] rounded-lg text-gray-300 hover:border-[#FF9933]/50 hover:text-[#FF9933] transition-all duration-200"
+                    >
+                      {name}
+                    </Link>
+                  ))}
+            </div>
+          )}
         </div>
       </section>
 
