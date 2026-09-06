@@ -336,6 +336,25 @@ export async function fetchMyPayoutDetails(): Promise<PayoutDetails | null> {
 export const saveMyPayoutDetails = (upiVpa: string | null, phone: string | null) =>
   call('set_my_payout_details', { p_upi_vpa: upiVpa, p_phone: phone });
 
+/* How hard we actually looked, so the page can stop asserting it.
+ *
+ * The errand page used to say "Runners nearby have been notified" on every posted errand,
+ * unconditionally — a sentence that was false on every errand ever posted, because dispatch had
+ * never reached anybody (see 20260909120000). Counts and a radius only; never who.
+ */
+export type DispatchSummary = {
+  runners_told: number;
+  waves_run: number;
+  widest_radius_km: number;
+  exhausted: boolean;
+};
+
+export async function fetchDispatchSummary(errandId: string): Promise<DispatchSummary | null> {
+  const { data, error } = await supabase.rpc('errand_dispatch_summary', { p_errand_id: errandId });
+  if (error) { console.error('errand_dispatch_summary failed:', error.message); return null; }
+  return (data?.[0] as DispatchSummary) ?? null;
+}
+
 /* A UPI intent link. On a phone this opens GPay/PhonePe/Paytm with everything filled in; on a
  * desktop it does nothing, which is why the raw VPA is always shown beside it rather than behind
  * it. `tn` is the note the payee sees on their statement — the errand title, trimmed, because

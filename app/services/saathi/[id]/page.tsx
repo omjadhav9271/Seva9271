@@ -29,11 +29,13 @@ import { ErrandReview } from '@/components/errand-review';
 import {
   fetchErrand, fetchErrandLocation, fetchBids, fetchErrandEvents, fetchMyRunnerId,
   fetchErrandReviews, fetchReviewDimensions, fetchRunnerProfile, fetchErrandContact,
+  fetchDispatchSummary,
   acceptErrandBid, startErrand, completeErrand, settleErrand, cancelErrand,
   uploadErrandReceipt, errandReceiptSignedUrl, validateReceiptFile,
   ERRAND_STATUS, rupees, mapsLink, tierStyle, dimensionLabels, reviewComposite,
   upiPayLink, telLink, prettyPhone,
   type ErrandRow, type ErrandLocation, type FeeBid, type ErrandEvent, type ErrandContact,
+  type DispatchSummary,
   type ErrandReview as ErrandReviewRow, type ReviewDimension, type RunnerProfile,
 } from '@/lib/errands';
 
@@ -55,6 +57,8 @@ export default function ErrandPage() {
      and closes on settlement, both of which are status changes. */
   const [contact, setContact] = useState<ErrandContact | null>(null);
   const [copied, setCopied] = useState(false);
+  /* How many runners were actually told. The page used to assert this rather than know it. */
+  const [dispatch, setDispatch] = useState<DispatchSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,11 +71,12 @@ export default function ErrandPage() {
   const [billUrl, setBillUrl] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [e, loc, b, ev, rv, ct] = await Promise.all([
+    const [e, loc, b, ev, rv, ct, ds] = await Promise.all([
       fetchErrand(id), fetchErrandLocation(id), fetchBids(id), fetchErrandEvents(id),
-      fetchErrandReviews(id), fetchErrandContact(id),
+      fetchErrandReviews(id), fetchErrandContact(id), fetchDispatchSummary(id),
     ]);
     setErrand(e); setLocation(loc); setBids(b); setEvents(ev); setReviews(rv); setContact(ct);
+    setDispatch(ds);
   }, [id]);
 
   useEffect(() => {
@@ -598,9 +603,32 @@ export default function ErrandPage() {
               themselves paid — that is deliberately your call.
             </p>
           )}
+          {/* 🔴 THIS USED TO BE ONE UNCONDITIONAL SENTENCE — "Runners nearby have been notified" —
+              and it was false on every errand ever posted, because dispatch had never reached
+              anybody (20260909120000). Now it reports what actually happened. The wording is
+              deliberately different in each case: being told nobody is in range is disappointing
+              but actionable, whereas being told a lie you later discover is corrosive. */}
           {isCustomer && errand.status === 'posted' && pendingBids.length === 0 && (
             <p className="text-xs text-gray-500 mt-4">
-              Runners nearby have been notified. If nobody takes it, raising the fee is usually what does.
+              {dispatch === null ? (
+                'Looking for runners near you.'
+              ) : dispatch.runners_told > 0 ? (
+                <>
+                  <strong className="text-gray-400">
+                    {dispatch.runners_told} runner{dispatch.runners_told === 1 ? '' : 's'}
+                  </strong>{' '}
+                  within {dispatch.widest_radius_km} km {dispatch.runners_told === 1 ? 'has' : 'have'}{' '}
+                  been told. If nobody takes it, raising the fee is usually what does.
+                </>
+              ) : dispatch.exhausted ? (
+                <>
+                  We have looked as far as {dispatch.widest_radius_km} km and found no available
+                  runner yet. Nobody has been told — this is not a fee problem. Leave it open and
+                  we will keep trying as runners come on.
+                </>
+              ) : (
+                'Widening the search — no runner is in range yet.'
+              )}
             </p>
           )}
         </section>
