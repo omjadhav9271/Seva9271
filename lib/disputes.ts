@@ -18,6 +18,13 @@ export const REASON_LABELS: Record<DisputeReason, string> = {
   overcharged: 'Overcharged',
   no_show: 'No-show',
   damage: 'Damage',
+  // Errand-only. Named for what happens on an errand, not for a booking equivalent: a runner
+  // spends their own money and is reimbursed, so "not reimbursed" and "overcharged vs the bill"
+  // are distinct failures with distinct fault.
+  goods_not_delivered: 'Goods never delivered',
+  not_reimbursed: 'Runner never reimbursed',
+  overcharged_vs_bill: 'Charged more than the bill',
+  wrong_items: 'Wrong items brought',
   payment_not_received: 'Payment not received',
   customer_behaviour: 'Customer behaviour',
   other: 'Other',
@@ -52,6 +59,18 @@ export function partyReasonLabel(reason: string, raiserRole: PartyRole): string 
 }
 
 // What the admin picks (drives money) …
+/* The same four outcomes mean different things depending on the subject. On a booking they are
+   instructions to the escrow — refund, release, split. On an ERRAND there is no escrow and no
+   refund: Seva never held the money, so an outcome is a finding of fact that moves reputation and
+   nothing else. Offering "Favour customer (full refund)" on an errand case promises an admin a
+   button that does not exist and a customer a refund that will never arrive. */
+export const ERRAND_OUTCOME_LABELS: Record<DisputeOutcome, string> = {
+  favor_customer: 'Customer was wronged',
+  favor_provider: 'Runner was wronged',
+  partial: 'Both were partly at fault',
+  no_fault: 'Neither was at fault',
+};
+
 export const OUTCOME_LABELS: Record<DisputeOutcome, string> = {
   favor_customer: 'Favour customer (full refund)',
   favor_provider: 'Favour provider (release escrow)',

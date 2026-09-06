@@ -303,6 +303,31 @@ export async function errandReceiptSignedUrl(
 export const cancelErrand = (id: string, reason?: string) =>
   call('cancel_errand', { p_errand_id: id, p_reason: reason ?? null });
 
+/* Disputes. Until 20260913120000 an errand could not be disputed at all — `disputes.booking_id`
+ * was NOT NULL and Saathi creates no booking — so the category with the most cash exposure and no
+ * escrow was the one with no recourse.
+ *
+ * 🔴 AN ERRAND DISPUTE CANNOT REFUND. Seva holds none of this money. What it can do is assign
+ * fault, record what happened, and feed the reputation engine. The copy must never imply
+ * otherwise: the protection here is that someone who takes people's money and runs stops being
+ * able to take errands.
+ */
+export const ERRAND_DISPUTE_REASONS: { code: string; forRole: 'customer' | 'runner' | 'both'; label: string }[] = [
+  { code: 'goods_not_delivered', forRole: 'customer', label: 'They never brought what I paid for' },
+  { code: 'wrong_items',         forRole: 'customer', label: 'They brought the wrong thing' },
+  { code: 'overcharged_vs_bill', forRole: 'customer', label: 'They asked for more than the bill said' },
+  { code: 'work_not_done',       forRole: 'customer', label: 'The errand was never done' },
+  { code: 'not_reimbursed',      forRole: 'runner',   label: 'I was never paid what I spent' },
+  { code: 'payment_not_received', forRole: 'runner',  label: 'They confirmed, but no money arrived' },
+  { code: 'customer_behaviour',  forRole: 'runner',   label: 'How I was treated' },
+  { code: 'other',               forRole: 'both',     label: 'Something else' },
+];
+
+export const raiseErrandDispute = (id: string, reason: string, description: string) =>
+  call('raise_errand_dispute', {
+    p_errand_id: id, p_reason: reason, p_description: description,
+  });
+
 /* Recovery. See 20260910120000 — a runner cancelling now returns the errand to the pool rather
    than killing it, and these two are the controls the copy had been promising all along. */
 export const editErrandFee = (id: string, amount: number) =>

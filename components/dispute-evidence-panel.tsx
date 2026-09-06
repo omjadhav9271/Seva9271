@@ -46,10 +46,20 @@ export default function DisputeEvidencePanel({ dispute, role }: { dispute: Dispu
       toast.error(`You can attach up to ${MAX_FILES_PER_PARTY} files.`);
       return;
     }
+    /* Evidence is stored under the booking id, and a Saathi errand has no booking. Attaching one
+       here would file it where nobody looks, so it is refused honestly until errand evidence has
+       a home of its own. The written description is still the case. */
+    if (!dispute.booking_id) {
+      toast.error('Files cannot be attached to an errand case yet — describe it in your message instead.');
+      return;
+    }
     setUploading(true);
     let ok = 0;
     for (const file of chosen) {
-      const res = await uploadEvidence({ disputeId: dispute.id, bookingId: dispute.booking_id, uploaderRole: role, file });
+      /* Evidence storage is keyed on the booking, and an errand dispute has none. Rather than
+         invent a path for it, the panel refuses to upload and says so — see the guard above the
+         file input. This cast is unreachable for an errand because of that guard. */
+      const res = await uploadEvidence({ disputeId: dispute.id, bookingId: dispute.booking_id as string, uploaderRole: role, file });
       if ('error' in res) toast.error(res.error);
       else ok++;
     }

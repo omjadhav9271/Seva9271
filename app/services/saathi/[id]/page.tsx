@@ -22,7 +22,7 @@ import Link from 'next/link';
 import {
   Footprints, MapPin, Loader2, ShieldCheck, Navigation, CheckCircle2, XCircle, Wallet,
   Clock, ArrowLeft, Lock, Receipt, Star, BadgeCheck, EyeOff, HelpCircle, Phone, Copy, Check,
-  TrendingUp, RotateCcw,
+  TrendingUp, RotateCcw, ShieldAlert,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
@@ -32,7 +32,7 @@ import {
   fetchErrandReviews, fetchReviewDimensions, fetchRunnerProfile, fetchErrandContact,
   fetchDispatchSummary,
   acceptErrandBid, startErrand, completeErrand, settleErrand, cancelErrand,
-  editErrandFee, repostErrand,
+  editErrandFee, repostErrand, raiseErrandDispute, ERRAND_DISPUTE_REASONS,
   uploadErrandReceipt, errandReceiptSignedUrl, validateReceiptFile,
   ERRAND_STATUS, rupees, mapsLink, tierStyle, dimensionLabels, reviewComposite,
   upiPayLink, telLink, prettyPhone,
@@ -68,6 +68,11 @@ export default function ErrandPage() {
   const [cancelReason, setCancelReason] = useState('');
   const [raising, setRaising] = useState(false);
   const [newFee, setNewFee] = useState('');
+  /* Raising a dispute. Deliberately not a one-tap button: it opens a case a person has to read,
+     and the description is required server-side because "somebody has to read this and decide". */
+  const [disputing, setDisputing] = useState(false);
+  const [disputeReason, setDisputeReason] = useState('');
+  const [disputeText, setDisputeText] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -578,6 +583,79 @@ export default function ErrandPage() {
               </button>
             )}
           </div>
+
+          {/* ── something went wrong ─────────────────────────────────────────
+              The last recourse that did not exist. Offered from acceptance onward, and for
+              fourteen days after settlement — because settlement here is only the customer's WORD
+              that they sent money by UPI, not a payment Seva observed, so "they confirmed and
+              never paid me" is a real thing a runner must be able to raise after the fact. */}
+          {(isCustomer || isRunner)
+            && ['accepted', 'in_progress', 'completed', 'settled'].includes(errand.status)
+            && !disputing && (
+            <button
+              onClick={() => { setDisputeReason(''); setDisputeText(''); setDisputing(true); }}
+              disabled={busy}
+              className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-gray-500 hover:text-red-300 transition-colors disabled:opacity-60"
+            >
+              <ShieldAlert className="w-4 h-4" /> Something went wrong
+            </button>
+          )}
+
+          {disputing && (
+            <div className="mt-4 rounded-xl border border-red-500/20 bg-red-500/[0.04] p-4 space-y-3">
+              <p className="text-sm font-medium text-white">What happened?</p>
+              <div className="grid gap-2">
+                {ERRAND_DISPUTE_REASONS
+                  .filter((r) => r.forRole === 'both' || r.forRole === (isRunner ? 'runner' : 'customer'))
+                  .map((r) => (
+                    <label key={r.code} className="flex items-start gap-2.5 text-sm text-gray-300 cursor-pointer">
+                      <input
+                        type="radio" name="dispute-reason" value={r.code}
+                        checked={disputeReason === r.code}
+                        onChange={() => setDisputeReason(r.code)}
+                        className="mt-1 accent-[#FF9933]"
+                      />
+                      {r.label}
+                    </label>
+                  ))}
+              </div>
+              <label htmlFor="dispute-text" className="block text-sm font-medium text-white pt-1">
+                Tell us the whole thing
+              </label>
+              <textarea
+                id="dispute-text" value={disputeText} rows={3} maxLength={1000}
+                onChange={(e) => setDisputeText(e.target.value)}
+                placeholder="What you expected, what actually happened, and what you have already tried."
+                className="w-full rounded-xl border border-[#2a2a2a] bg-[#0d0d0d] px-4 py-2.5 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-[#FF9933] resize-none"
+              />
+              {/* 🔴 Never imply a refund. Seva holds none of this money and cannot return it. */}
+              <p className="text-xs text-gray-500 flex items-start gap-1.5">
+                <ShieldAlert className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-red-300" />
+                A person reads every one of these. Because you paid each other directly, Seva
+                cannot reverse the payment — what we can do is decide what happened and act on the
+                account at fault, which is what keeps this working for everyone else.
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  onClick={async () => {
+                    if (!disputeReason) { setError('Pick what went wrong.'); return; }
+                    if (disputeText.trim().length < 10) { setError('A sentence or two, so it can be judged.'); return; }
+                    setDisputing(false);
+                    await act(() => raiseErrandDispute(errand.id, disputeReason, disputeText.trim()));
+                  }}
+                  disabled={busy}
+                  className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold border border-red-500/40 text-red-300 hover:bg-red-500/10 transition-colors disabled:opacity-60"
+                >
+                  {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldAlert className="w-4 h-4" />}
+                  Open a case
+                </button>
+                <button onClick={() => { setDisputing(false); setError(null); }} disabled={busy}
+                  className="rounded-xl px-4 py-2.5 text-sm font-medium text-gray-400 hover:text-white transition-colors disabled:opacity-60">
+                  Never mind
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Raising the fee, inline. Up only — a fee a runner already weighed and declined should
               not shrink under them; edit_errand_fee refuses it server-side too. */}

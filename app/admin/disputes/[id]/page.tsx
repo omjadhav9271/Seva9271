@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { ArrowLeft, Scale, MessageSquare, CreditCard, ShieldCheck, Clock, Phone, Mail, Paperclip, FileText } from 'lucide-react';
 import { supabase, type Dispute, type DisputeOutcome, type Message, type DisputeEvidence } from '@/lib/supabase';
 import { useAdminGuard, REASON_LABELS, OUTCOME_LABELS, adminDisputeRefund, fetchDisputeContacts, type DisputeContacts } from '@/lib/admin';
+import { ERRAND_OUTCOME_LABELS } from '@/lib/disputes';
 import { shortId, inr } from '@/lib/disputes';
 import { listEvidence, evidenceSignedUrl } from '@/lib/dispute-evidence';
 import { fetchServiceLocation } from '@/lib/bookings';
@@ -119,7 +120,16 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
     setDispute(disputeRow);
     if (!disputeRow) { setLoading(false); return; }
 
+    /* An ERRAND dispute has no booking, so the whole booking bundle — timeline, chat, payments —
+       does not exist for it. Querying with a null id would return every row the admin can read
+       rather than none, which is the dangerous version of this bug, so the bundle is skipped
+       outright and the page renders from the dispute row and the errand behind it. */
     const bookingId = disputeRow.booking_id;
+    if (!bookingId) {
+      setBooking(null); setEvents([]); setMessages([]); setPayTx([]);
+      setLoading(false);
+      return;
+    }
     const [{ data: b }, { data: ev }, { data: msg }, { data: tx }] = await Promise.all([
       // `address` is deliberately absent: the service address lost its column grant in
       // 20260823120000 and selecting it here would fail the whole query with 42501. Admins are
@@ -170,8 +180,14 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
   }, [guard, loadAll]);
 
   const handleResolve = async () => {
-    if (!dispute || !booking || !outcome || !fault || resolving) return;
-    const needsAmount = outcome === 'partial';
+    /* `!booking` used to be in this guard, which meant an ERRAND case — which has no booking by
+       definition — hit an early return and the Resolve button did nothing at all, silently. The
+       subject decides which resolver runs; only the booking path needs a booking. */
+    if (!dispute || !outcome || !fault || resolving) return;
+    const isErrand = !!dispute.errand_id;
+    if (!isErrand && !booking) return;
+
+    const needsAmount = !isErrand && outcome === 'partial';
     const amountNum = Number(refundAmt);
     if (needsAmount && (!refundAmt || Number.isNaN(amountNum) || amountNum <= 0)) {
       toast.error('Enter the partial refund amount (₹).');
@@ -179,14 +195,24 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
     }
     setResolving(true);
 
-    // 1) Record the decision: money intent + wallet effects + status exits + reputation.
-    const { error } = await supabase.rpc('resolve_dispute', {
-      p_dispute_id: dispute.id,
-      p_outcome: outcome,
-      p_fault: fault,
-      p_notes: notes.trim() || null,
-      p_refund_amount: needsAmount ? amountNum : null,
-    });
+    /* 1) Record the decision. Two resolvers, deliberately not one with a branch: resolve_dispute
+       is a money machine (release escrow, refund through the gateway, split a partial) and Seva
+       holds none of an errand's money. resolve_errand_dispute assigns fault and records what
+       happened; it cannot refund, because there is nothing to refund from. */
+    const { error } = isErrand
+      ? await supabase.rpc('resolve_errand_dispute', {
+          p_dispute_id: dispute.id,
+          p_outcome: outcome,
+          p_fault_party: fault,
+          p_notes: notes.trim() || null,
+        })
+      : await supabase.rpc('resolve_dispute', {
+          p_dispute_id: dispute.id,
+          p_outcome: outcome,
+          p_fault: fault,
+          p_notes: notes.trim() || null,
+          p_refund_amount: needsAmount ? amountNum : null,
+        });
     if (error) {
       setResolving(false);
       toast.error(error.message);
@@ -194,9 +220,15 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
     }
     toast.success('Dispute resolved and recorded.');
 
-    // 2) The real gateway refund, when the outcome owes the customer money and a Razorpay
-    //    payment exists (wallet effects were already handled by the RPC).
-    if (outcome === 'favor_customer' || outcome === 'partial') {
+    /* 2) The real gateway refund, when the outcome owes the customer money and a Razorpay
+       payment exists (wallet effects were already handled by the RPC).
+
+       NEVER FOR AN ERRAND. There is no payment_transactions row, no captured payment and no
+       booking to refund against — the two of them paid each other directly by UPI and Seva was
+       never in the path. `payTx` is empty for an errand so the inner lookup would find nothing
+       anyway, but relying on that would leave a money branch one data change away from running
+       on a case it must never touch. */
+    if (!isErrand && booking && (outcome === 'favor_customer' || outcome === 'partial')) {
       const refundable = payTx.find((t) => t.razorpay_payment_id && ['captured', 'released'].includes(t.status));
       if (refundable) {
         const res = await adminDisputeRefund(booking.id, needsAmount ? amountNum : undefined);
@@ -273,7 +305,10 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
                 {' · '}{fmtTime(dispute.created_at)}
               </p>
               <p className="text-sm text-gray-400 mt-1">
-                {categoryName} · booking <span className="font-mono text-xs">#{dispute.booking_id.slice(0, 8)}</span>
+                {categoryName}{' · '}
+                {dispute.booking_id
+                  ? <>booking <span className="font-mono text-xs">#{dispute.booking_id.slice(0, 8)}</span></>
+                  : <>Saathi errand <span className="font-mono text-xs">#{dispute.errand_id?.slice(0, 8)}</span></>}
                 {' · '}case <span className="font-mono text-xs">{shortId(dispute.id)}</span>
                 {' · '}scheduled {booking?.scheduled_date ?? '—'} {booking?.scheduled_time?.slice(0, 5) ?? ''}
               </p>
@@ -430,16 +465,33 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
             {dispute.status !== 'resolved' && (
               <div className="bg-[#161616] border border-[#FF9933]/30 rounded-2xl p-5">
                 <h2 className="font-bold text-white text-sm uppercase tracking-wide mb-1">Resolve</h2>
+                {/* 🔴 An errand case moves NO money. Saying "outcome moves the money" here told
+                    an admin the opposite of the truth on the one category where Seva holds none
+                    of it — and set them up to promise a customer a refund that cannot happen. */}
                 <p className="text-xs text-gray-500 mb-4">
-                  Outcome moves the money (₹{Number(amount).toLocaleString('en-IN')} at stake, currently {booking?.payment_status});
-                  fault moves reputation — only the party found at fault takes the hit.
+                  {dispute.errand_id ? (
+                    <>
+                      They paid each other directly, so <strong className="text-gray-400">nothing
+                      here moves money</strong> — Seva never held it and cannot return it. What you
+                      decide is what happened: fault moves reputation, and only the party at fault
+                      takes the hit.
+                    </>
+                  ) : (
+                    <>
+                      Outcome moves the money (₹{Number(amount).toLocaleString('en-IN')} at stake,
+                      currently {booking?.payment_status}); fault moves reputation — only the party
+                      found at fault takes the hit.
+                    </>
+                  )}
                 </p>
                 <div className="space-y-3">
                   <select value={outcome} onChange={(e) => onOutcomeChange(e.target.value as DisputeOutcome | '')}
                     className="w-full bg-[#1e1e1e] border border-[#2a2a2a] rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF9933]">
                     <option value="">Outcome…</option>
                     {(Object.keys(OUTCOME_LABELS) as DisputeOutcome[]).map((o) => (
-                      <option key={o} value={o}>{OUTCOME_LABELS[o]}</option>
+                      <option key={o} value={o}>
+                        {dispute.errand_id ? ERRAND_OUTCOME_LABELS[o] : OUTCOME_LABELS[o]}
+                      </option>
                     ))}
                   </select>
 

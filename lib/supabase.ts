@@ -383,17 +383,26 @@ export type Notification = {
   created_at: string;
 };
 
-// Step 8: one dispute per problem, one OPEN dispute per booking (partial unique index).
-// Written only by raise_dispute / resolve_dispute; readable by the booking parties + admins.
+/* Step 8: one dispute per problem, one OPEN dispute per subject (partial unique indexes).
+   Written only by raise_dispute / raise_errand_dispute and their resolvers; readable by the
+   parties + admins.
+
+   TWO SUBJECTS, EXACTLY ONE SET (20260913120000). A dispute hangs off a booking OR an errand —
+   `disputes_one_subject` enforces the xor in the database — so BOTH ids are nullable here. They
+   were not, and the admin queue's `d.booking_id.slice(0, 8)` therefore compiled fine and crashed
+   the whole page the moment the first errand dispute existed. */
 export type DisputeReason =
   | 'work_not_done' | 'poor_quality' | 'overcharged' | 'no_show' | 'damage'
-  | 'payment_not_received' | 'customer_behaviour' | 'other';
+  | 'payment_not_received' | 'customer_behaviour' | 'other'
+  // errand-only: an errand can fail in ways a booking cannot
+  | 'goods_not_delivered' | 'not_reimbursed' | 'overcharged_vs_bill' | 'wrong_items';
 
 export type DisputeOutcome = 'favor_customer' | 'favor_provider' | 'partial' | 'no_fault';
 
 export type Dispute = {
   id: string;
-  booking_id: string;
+  booking_id: string | null;
+  errand_id: string | null;
   raised_by: string;
   raiser_role: 'customer' | 'provider';
   reason: DisputeReason;
