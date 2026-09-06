@@ -22,7 +22,7 @@ import Link from 'next/link';
 import {
   Footprints, MapPin, Loader2, ShieldCheck, Navigation, CheckCircle2, XCircle, Wallet,
   Clock, ArrowLeft, Lock, Receipt, Star, BadgeCheck, EyeOff, HelpCircle, Phone, Copy, Check,
-  TrendingUp, RotateCcw, ShieldAlert,
+  TrendingUp, RotateCcw, ShieldAlert, Store,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
@@ -35,7 +35,7 @@ import {
   editErrandFee, repostErrand, raiseErrandDispute, ERRAND_DISPUTE_REASONS,
   uploadErrandReceipt, errandReceiptSignedUrl, validateReceiptFile,
   ERRAND_STATUS, rupees, mapsLink, tierStyle, dimensionLabels, reviewComposite,
-  upiPayLink, telLink, prettyPhone,
+  upiPayLink, telLink, prettyPhone, untilDeadline,
   type ErrandRow, type ErrandLocation, type FeeBid, type ErrandEvent, type ErrandContact,
   type DispatchSummary,
   type ErrandReview as ErrandReviewRow, type ReviewDimension, type RunnerProfile,
@@ -166,7 +166,13 @@ export default function ErrandPage() {
   const isRunner = !!myRunnerId && errand.runner_id === myRunnerId;
   const s = ERRAND_STATUS[errand.status];
   const goods = errand.final_goods_cost ?? errand.goods_estimate ?? 0;
-  const total = Number(goods) + Number(errand.errand_fee);
+  /* 🔴 A PREPAID ERRAND'S GOODS ARE NOT OWED TO THE RUNNER. The customer paid the shop directly,
+     so folding the shopping into "to pay by UPI" would have them pay for it a second time — on a
+     ₹6,000 grocery run, twice. The fee is the whole of what changes hands between these two.
+     errand_contact.amount_due does the same arithmetic server-side; the two must agree. */
+  const total = errand.prepaid_goods
+    ? Number(errand.errand_fee)
+    : Number(goods) + Number(errand.errand_fee);
   const pendingBids = bids.filter((b) => b.status === 'pending');
 
   /* Finish: upload the bill FIRST, then record the cost. In that order on purpose — if the upload
@@ -225,6 +231,18 @@ export default function ErrandPage() {
               <p className="text-xs text-gray-500 mt-2 max-w-[12rem]">{s.hint}</p>
             </div>
           </div>
+          {/* The deadline, stated once and prominently. It drives the runner feed's order and the
+              errand's expiry, so hiding it here would leave the two sides reading different jobs. */}
+          {errand.needed_by && !['settled', 'cancelled', 'expired'].includes(errand.status) && (
+            <p className={`text-sm mt-3 inline-flex items-center gap-1.5 font-medium ${
+              untilDeadline(errand.needed_by) === 'overdue' ? 'text-red-300' : 'text-[#FF9933]'
+            }`}>
+              <Clock className="w-4 h-4" />
+              {untilDeadline(errand.needed_by) === 'overdue'
+                ? 'Past the time it was needed'
+                : `Needed ${untilDeadline(errand.needed_by)}`}
+            </p>
+          )}
           <p className="text-xs text-gray-500 mt-4">
             {isCustomer ? 'You posted this.' : isRunner ? 'You are running this.' : 'You are viewing this as an admin.'}
           </p>
@@ -345,12 +363,26 @@ export default function ErrandPage() {
             Paid directly between the two of you by UPI. Seva doesn&apos;t hold or route it.
           </p>
           <dl className="space-y-2.5 text-sm">
+            {/* 🔴 A PREPAID ERRAND'S GOODS ARE NOT PART OF THE TOTAL TO SEND. The customer pays
+                the shop directly, so adding the shopping to what they owe the runner would have
+                them paying for it twice. The figure still shows, because the runner needs to know
+                what to expect at the till — it just is not money that changes hands here. */}
             <div className="flex items-center justify-between">
               <dt className="text-gray-400">
-                {errand.final_goods_cost !== null ? 'What the runner spent' : 'Estimated to spend'}
+                {errand.prepaid_goods
+                  ? 'Shopping, paid by you at the shop'
+                  : errand.final_goods_cost !== null ? 'What the runner spent' : 'Estimated to spend'}
               </dt>
-              <dd className="text-white font-medium">{Number(goods) > 0 ? rupees(goods) : 'nothing'}</dd>
+              <dd className={errand.prepaid_goods ? 'text-gray-400 font-medium' : 'text-white font-medium'}>
+                {Number(goods) > 0 ? rupees(goods) : 'nothing'}
+              </dd>
             </div>
+            {errand.prepaid_goods && (
+              <p className="text-xs text-teal-300 flex items-start gap-1.5 pt-0.5">
+                <Store className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+                Not included below — you settle that with the shop, not with your runner.
+              </p>
+            )}
             <div className="flex items-center justify-between">
               <dt className="text-gray-400">Errand fee</dt>
               <dd className="text-white font-medium">{rupees(errand.errand_fee)}</dd>

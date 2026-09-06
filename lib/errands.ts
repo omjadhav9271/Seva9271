@@ -22,10 +22,13 @@ export type ErrandStatus =
 export const ERRAND_SELECT =
   'id, customer_id, runner_id, category_id, title, description, goods_estimate, errand_fee, ' +
   'final_goods_cost, platform_fee, pickup_pincode, drop_pincode, status, receipt_url, ' +
+  'needed_by, prepaid_goods, ' +
   'created_at, expires_at, accepted_at, completed_at, settled_at';
 
 export type ErrandRow = {
   id: string;
+  needed_by: string | null;
+  prepaid_goods: boolean;
   customer_id: string;
   runner_id: string | null;
   category_id: string | null;
@@ -61,6 +64,14 @@ export type OpenErrand = {
   bid_count: number;
   my_bid: number | null;
   within_my_limit: boolean;
+  needed_by: string | null;
+  /* The customer pays the merchant, so the runner holds none of their money and the goods gate
+     does not apply. `custody_value` is what the gate actually measures — goods_estimate stays as
+     the sticker price, which is still what the runner should expect to see at the till. */
+  prepaid_goods: boolean;
+  custody_value: number;
+  customer_errands_settled: number;
+  customer_rating: number | null;
 };
 
 export type ErrandLocation = {
@@ -225,6 +236,8 @@ export type PostErrandInput = {
   pickupLat?: number | null; pickupLng?: number | null;
   dropAddress?: string | null; dropPincode?: string | null;
   dropLat?: number | null; dropLng?: number | null;
+  neededBy?: string | null;
+  prepaidGoods?: boolean;
 };
 
 export async function postErrand(input: PostErrandInput) {
@@ -235,7 +248,43 @@ export async function postErrand(input: PostErrandInput) {
     p_pickup_lat: input.pickupLat ?? null, p_pickup_lng: input.pickupLng ?? null,
     p_drop_address: input.dropAddress ?? null, p_drop_pincode: input.dropPincode ?? null,
     p_drop_lat: input.dropLat ?? null, p_drop_lng: input.dropLng ?? null,
+    p_needed_by: input.neededBy ?? null, p_prepaid_goods: input.prepaidGoods ?? false,
   });
+}
+
+/* The deadline choices, as offers rather than a datetime picker.
+ *
+ * A picker asks someone to think in wall-clock time about a job they think about in "now-ish" —
+ * and on a phone it is four taps. These are one tap each and cover what an errand actually needs;
+ * `null` is a real answer, not a skipped field, so it says "no rush" out loud rather than leaving
+ * the runner to guess from silence. */
+export const URGENCY_CHOICES: { key: string; label: string; hint: string; at: () => string | null }[] = [
+  { key: 'hour',  label: 'Within the hour', hint: 'Runners see this first',
+    at: () => new Date(Date.now() + 60 * 60 * 1000).toISOString() },
+  { key: 'three', label: 'Within 3 hours',  hint: '',
+    at: () => new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString() },
+  { key: 'today', label: 'By tonight',      hint: '',
+    at: () => {
+      const d = new Date(); d.setHours(21, 0, 0, 0);
+      // Posted after 9pm, "tonight" can only mean tomorrow.
+      if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+      return d.toISOString();
+    } },
+  { key: 'none',  label: 'No rush',         hint: 'Open for 6 hours', at: () => null },
+];
+
+/** "in 40 min" / "by 6:30 pm" / "overdue" — a deadline is only useful as time remaining. */
+export function untilDeadline(iso: string | null): string | null {
+  if (!iso) return null;
+  const ms = new Date(iso).getTime() - Date.now();
+  if (ms <= 0) return 'overdue';
+  const mins = Math.round(ms / 60000);
+  if (mins < 60) return `in ${mins} min`;
+  if (mins < 60 * 10) {
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return m ? `in ${h}h ${m}m` : `in ${h}h`;
+  }
+  return `by ${new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`;
 }
 
 export const acceptErrand = (id: string) => call('accept_errand', { p_errand_id: id });

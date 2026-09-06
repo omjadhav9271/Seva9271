@@ -20,11 +20,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Footprints, MapPin, Wallet, ArrowRight, Plus, X, Loader2, Info, Bike, ShieldCheck, Phone,
+  Clock, Store,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import {
   fetchMyErrands, fetchMyRunnerId, postErrand, ERRAND_STATUS, rupees,
-  fetchMyPayoutDetails, saveMyPayoutDetails,
+  fetchMyPayoutDetails, saveMyPayoutDetails, URGENCY_CHOICES,
   type ErrandRow,
 } from '@/lib/errands';
 import ErrandLocation, { type ErrandFix } from '@/components/errand-location';
@@ -73,6 +74,18 @@ export default function SaathiPage() {
    * while unknown, '' once we know there is none to show. */
   const [myPhone, setMyPhone] = useState<string | null>(null);
   const [phoneInput, setPhoneInput] = useState('');
+  /* When it is needed, and who pays the shop.
+   *
+   * Urgency was absent entirely, so every errand looked equally pressing — which means none did —
+   * and a runner could not tell "within the hour" from "sometime today".
+   *
+   * `prepaid` is the bigger of the two. The goods gate exists because the runner is holding the
+   * customer's cash; if the customer pays the merchant themselves the runner holds nothing, the
+   * gate has nothing to protect, and a ₹6,000 shop that only a Silver runner could take becomes
+   * one ANY verified runner can. On a marketplace this thin that is the largest single lever on
+   * how many errands can actually be served. See 20260916120000. */
+  const [urgency, setUrgency] = useState('none');
+  const [prepaid, setPrepaid] = useState(false);
 
   const load = useCallback(async () => {
     const [rows, rid, pay] = await Promise.all([
@@ -131,11 +144,13 @@ export default function SaathiPage() {
       /* The whole point of this change. Absent these, pickup_geo was NULL on every errand ever
          posted and the dispatch radius filtered nothing — see 20260906120000. */
       pickupLat: pickupFix?.lat ?? null, pickupLng: pickupFix?.lng ?? null,
+      neededBy: URGENCY_CHOICES.find((u) => u.key === urgency)?.at() ?? null,
+      prepaidGoods: goodsNum > 0 ? prepaid : false,
     });
     setPosting(false);
     if (err) { setError(err); return; }
     setShowForm(false);
-    setTitle(''); setDescription(''); setPickup('');
+    setTitle(''); setDescription(''); setPickup(''); setUrgency('none'); setPrepaid(false);
     /* Cleared, not kept. A fix is a statement about where you are NOW, and reusing an hour-old one
        for the next errand is how a customer posts from the office and gets matched to runners near
        their flat. Closing the form unmounts the control, so reopening silently takes a fresh fix
@@ -261,6 +276,61 @@ export default function SaathiPage() {
                 </p>
               </div>
             </div>
+
+            {/* When. One tap each, because a datetime picker asks someone to think in wall-clock
+                time about a job they think about as "now-ish". */}
+            <div>
+              <span className="block text-sm font-medium text-gray-300 mb-1.5">When do you need it?</span>
+              <div className="flex flex-wrap gap-2">
+                {URGENCY_CHOICES.map((u) => (
+                  <button
+                    key={u.key} type="button" onClick={() => setUrgency(u.key)}
+                    aria-pressed={urgency === u.key}
+                    className={`text-sm font-semibold px-3.5 py-2 rounded-xl transition-colors ${
+                      urgency === u.key
+                        ? 'bg-[#FF9933]/15 text-[#FF9933] ring-1 ring-[#FF9933]/40'
+                        : 'bg-[#0f0f0f] border border-[#2a2a2a] text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    {u.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-gray-500 mt-1.5 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 flex-shrink-0" />
+                {URGENCY_CHOICES.find((u) => u.key === urgency)?.hint
+                  || 'The soonest deadlines sit at the top of every runner\u2019s feed.'}
+              </p>
+            </div>
+
+            {/* Who pays the shop. Only asked when there IS a shop — on a goods-free errand it is
+                a question about nothing, and every runner can already take those. */}
+            {Number(goods || 0) > 0 && (
+              <div className="rounded-2xl border border-[#2a2a2a] bg-[#0f0f0f]/40 p-4 sm:p-5">
+                <label htmlFor="errand-prepaid" className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    id="errand-prepaid" type="checkbox" checked={prepaid}
+                    onChange={(e) => setPrepaid(e.target.checked)}
+                    className="mt-1 w-4 h-4 accent-[#FF9933] flex-shrink-0"
+                  />
+                  <span>
+                    <span className="block text-sm font-medium text-white">
+                      I&apos;ll pay the shop myself
+                    </span>
+                    <span className="block text-xs text-gray-400 mt-1">
+                      They call you from the till and you send the money to the shop — or you order
+                      and pay online and they just collect it.
+                    </span>
+                  </span>
+                </label>
+                <p className={`text-xs mt-3 flex items-start gap-1.5 ${prepaid ? 'text-teal-300' : 'text-gray-500'}`}>
+                  <Store className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+                  {prepaid
+                    ? `Because your runner never holds your ${rupees(Number(goods))}, every verified runner can take this — not just the experienced ones.`
+                    : `Your runner will be handling ${rupees(Number(goods))} of your money, so only runners whose tier covers that can take it. Paying the shop yourself opens it to everyone.`}
+                </p>
+              </div>
+            )}
 
             {/* ONE location, because the system only ever asks one question of it: who is near
                 enough to tell? dispatch_errand_wave anchors on a SINGLE point, so the A → B pair

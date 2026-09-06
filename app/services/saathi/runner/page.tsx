@@ -20,14 +20,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Bike, MapPin, Wallet, Loader2, Lock, ArrowRight, TrendingUp, RefreshCw, Package,
-  Star, HelpCircle,
+  Star, HelpCircle, Clock, Store, UserRound,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import {
   fetchOpenErrands, fetchMyRunnerId, fetchRunnerTier, fetchMyDimensions,
   fetchMyPayoutDetails, acceptErrand, counterErrandFee,
-  errandDistance, rupees, tierStyle,
+  errandDistance, rupees, tierStyle, untilDeadline,
   type OpenErrand, type RunnerTier, type DimensionScore, type PayoutDetails,
 } from '@/lib/errands';
 import { PayoutDetailsCard } from '@/components/payout-details';
@@ -298,6 +298,9 @@ export default function RunnerFeedPage() {
           </div>
         ) : feed.map((e) => {
           const blocked = !e.within_my_limit;
+          const deadline = untilDeadline(e.needed_by);
+          const urgent = !!e.needed_by
+            && new Date(e.needed_by).getTime() - Date.now() < 90 * 60 * 1000;
           return (
             /* data-errand is a test hook, and it earns its place: a probe that locates this card
                by matching its text picks up whichever nested <div> happens to start with the same
@@ -319,6 +322,17 @@ export default function RunnerFeedPage() {
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-gray-400">
+                {/* Deadline leads, because it decides whether to take it NOW. The feed is sorted
+                    by it, so a card with no deadline genuinely has none. */}
+                {deadline && (
+                  <span className={`inline-flex items-center gap-1.5 font-semibold ${
+                    deadline === 'overdue' ? 'text-red-300'
+                      : urgent ? 'text-[#FF9933]' : 'text-gray-300'
+                  }`}>
+                    <Clock className="w-3.5 h-3.5" />
+                    {deadline === 'overdue' ? 'past its time' : `needed ${deadline}`}
+                  </span>
+                )}
                 {e.distance_km !== null && (
                   <span className="inline-flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5" /> {errandDistance(e.distance_km)}
@@ -328,11 +342,25 @@ export default function RunnerFeedPage() {
                   <MapPin className="w-3.5 h-3.5" /> {e.pickup_pincode ?? 'area not given'}
                   {e.drop_pincode ? ` → ${e.drop_pincode}` : e.two_stop ? ' → second stop' : ''}
                 </span>
+                {/* Phrased by WHO HOLDS THE MONEY, not by the sticker price. "₹6,000 to spend" and
+                    "₹6,000, but they pay the shop" are different jobs, and only the second is open
+                    to a new runner. */}
+                <span className={`inline-flex items-center gap-1.5 ${e.prepaid_goods ? 'text-teal-300' : ''}`}>
+                  {e.prepaid_goods ? <Store className="w-3.5 h-3.5" /> : <Wallet className="w-3.5 h-3.5" />}
+                  {e.prepaid_goods
+                    ? `${rupees(e.goods_estimate)} of shopping — they pay the shop`
+                    : Number(e.goods_estimate) > 0
+                      ? `~${rupees(e.goods_estimate)} to spend (reimbursed)`
+                      : 'nothing to buy'}
+                </span>
+                {/* Who they would be going to meet. The customer has always seen the runner's tier
+                    and score; the person travelling to a stranger's address saw nothing. */}
                 <span className="inline-flex items-center gap-1.5">
-                  <Wallet className="w-3.5 h-3.5" />
-                  {Number(e.goods_estimate) > 0
-                    ? `~${rupees(e.goods_estimate)} to spend (reimbursed)`
-                    : 'nothing to buy'}
+                  <UserRound className="w-3.5 h-3.5" />
+                  {e.customer_rating !== null
+                    ? `${Number(e.customer_rating).toFixed(1)}★ customer`
+                    : 'new customer'}
+                  {e.customer_errands_settled > 0 && `, ${e.customer_errands_settled} done`}
                 </span>
                 {e.bid_count > 0 && <span>{e.bid_count} runner{e.bid_count === 1 ? '' : 's'} countered</span>}
               </div>
@@ -341,12 +369,19 @@ export default function RunnerFeedPage() {
                 <div className="mt-4 flex items-start gap-2 rounded-xl bg-[#0f0f0f] border border-[#242424] px-4 py-3">
                   <Lock className="w-4 h-4 text-gray-500 mt-0.5 flex-shrink-0" />
                   <p className="text-xs text-gray-400">
-                    This one asks you to handle {rupees(e.goods_estimate)}, above your{' '}
+                    This one asks you to handle {rupees(e.custody_value)}, above your{' '}
                     {tier?.label ?? 'current'} limit of {rupees(tier?.goods_limit)}.{' '}
                     {tier?.next_label && Number(tier.errands_to_next) > 0 && (
                       <>Needs <strong className="text-gray-300">{tier.next_label}</strong> — {tier.errands_to_next} errand
                       {tier.errands_to_next === 1 ? '' : 's'} away.</>
                     )}
+                    {/* The way out, said on the card. A locked errand was a dead end with no
+                        action and no alternative; the customer can reopen it to everyone by paying
+                        the shop directly, and the runner is the one who knows to ask. */}
+                    {' '}
+                    <span className="text-gray-500">
+                      If they pay the shop themselves you can take it today — worth a message.
+                    </span>
                   </p>
                 </div>
               ) : (
