@@ -22,6 +22,7 @@ import Link from 'next/link';
 import {
   Footprints, MapPin, Loader2, ShieldCheck, Navigation, CheckCircle2, XCircle, Wallet,
   Clock, ArrowLeft, Lock, Receipt, Star, BadgeCheck, EyeOff, HelpCircle, Phone, Copy, Check,
+  TrendingUp, RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
@@ -31,6 +32,7 @@ import {
   fetchErrandReviews, fetchReviewDimensions, fetchRunnerProfile, fetchErrandContact,
   fetchDispatchSummary,
   acceptErrandBid, startErrand, completeErrand, settleErrand, cancelErrand,
+  editErrandFee, repostErrand,
   uploadErrandReceipt, errandReceiptSignedUrl, validateReceiptFile,
   ERRAND_STATUS, rupees, mapsLink, tierStyle, dimensionLabels, reviewComposite,
   upiPayLink, telLink, prettyPhone,
@@ -59,6 +61,13 @@ export default function ErrandPage() {
   const [copied, setCopied] = useState(false);
   /* How many runners were actually told. The page used to assert this rather than know it. */
   const [dispatch, setDispatch] = useState<DispatchSummary | null>(null);
+  /* Cancelling now asks why. cancel_errand always accepted a reason and the UI never sent one, so
+     every cancellation on record is reasonless — nothing for the ops score to weigh and nothing
+     for an admin to read. It stays optional: a required box just collects "asdf". */
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [raising, setRaising] = useState(false);
+  const [newFee, setNewFee] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -528,13 +537,130 @@ export default function ErrandPage() {
               </button>
             )}
 
-            {(isCustomer || isRunner) && ['posted', 'accepted', 'in_progress'].includes(errand.status) && (
-              <button onClick={() => act(() => cancelErrand(errand.id))} disabled={busy}
+            {/* Raising the fee — the thing the unfilled-errand copy has always advised and the
+                product never allowed. Customer only, and only while nobody has taken it. */}
+            {isCustomer && errand.status === 'posted' && !raising && (
+              <button
+                onClick={() => {
+                  setNewFee(String(Math.round(Number(errand.errand_fee) * 1.5)));
+                  setRaising(true);
+                }}
+                disabled={busy}
+                className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold border border-[#2a2a2a] text-white hover:border-[#FF9933]/50 transition-colors disabled:opacity-60"
+              >
+                <TrendingUp className="w-4 h-4 text-[#FF9933]" /> Raise the fee
+              </button>
+            )}
+
+            {/* The errand is over and the customer still wants it done. A new row, not a
+                resurrected one — see repost_errand. */}
+            {isCustomer && ['cancelled', 'expired'].includes(errand.status) && (
+              <button
+                onClick={async () => {
+                  setBusy(true); setError(null);
+                  const { error: err, data } = await repostErrand(errand.id);
+                  setBusy(false);
+                  if (err) { setError(err); return; }
+                  if (typeof data === 'string') router.push(`/services/saathi/${data}`);
+                }}
+                disabled={busy}
+                className="inline-flex items-center gap-2 saffron-btn rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
+              >
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCcw className="w-4 h-4" />}
+                Post it again
+              </button>
+            )}
+
+            {(isCustomer || isRunner) && ['posted', 'accepted', 'in_progress'].includes(errand.status) && !cancelling && (
+              <button onClick={() => { setCancelReason(''); setCancelling(true); }} disabled={busy}
                 className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold border border-[#2a2a2a] text-gray-400 hover:text-red-300 hover:border-red-500/40 transition-colors disabled:opacity-60">
                 <XCircle className="w-4 h-4" /> Cancel
               </button>
             )}
           </div>
+
+          {/* Raising the fee, inline. Up only — a fee a runner already weighed and declined should
+              not shrink under them; edit_errand_fee refuses it server-side too. */}
+          {isCustomer && raising && (
+            <div className="mt-4 rounded-xl border border-[#2a2a2a] bg-[#111111] p-4 space-y-3">
+              <label htmlFor="new-fee" className="block text-sm font-medium text-white">
+                What will you offer instead?
+              </label>
+              <div className="relative max-w-xs">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm">₹</span>
+                <input
+                  id="new-fee" type="number" min="1" step="1" value={newFee} autoFocus
+                  onChange={(e) => setNewFee(e.target.value)}
+                  className="w-full rounded-xl border border-[#2a2a2a] bg-[#0d0d0d] pl-7 pr-3 py-2.5 text-white text-sm focus:outline-none focus:border-[#FF9933]"
+                />
+              </div>
+              <p className="text-xs text-gray-500">
+                Currently {rupees(errand.errand_fee)}. Every runner in range hears the new number,
+                including the ones who already passed on it. It can only go up — to offer less,
+                cancel this errand and post it again.
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  onClick={async () => {
+                    const n = Number(newFee);
+                    if (!Number.isFinite(n) || n <= 0) { setError('That is not an amount.'); return; }
+                    setRaising(false);
+                    await act(() => editErrandFee(errand.id, n));
+                  }}
+                  disabled={busy}
+                  className="inline-flex items-center gap-2 saffron-btn rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
+                >
+                  {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <TrendingUp className="w-4 h-4" />}
+                  Offer {rupees(Number(newFee) || 0)}
+                </button>
+                <button onClick={() => { setRaising(false); setError(null); }} disabled={busy}
+                  className="rounded-xl px-4 py-2.5 text-sm font-medium text-gray-400 hover:text-white transition-colors disabled:opacity-60">
+                  Keep it at {rupees(errand.errand_fee)}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Cancelling. The two sides mean different things by it, and the copy says so: a runner
+              hands the errand back, a customer calls it off. */}
+          {cancelling && (
+            <div className="mt-4 rounded-xl border border-red-500/20 bg-red-500/[0.04] p-4 space-y-3">
+              <p className="text-sm font-medium text-white">
+                {isRunner ? 'Hand this errand back?' : 'Call this errand off?'}
+              </p>
+              <p className="text-xs text-gray-400">
+                {isRunner
+                  ? 'It goes back to other runners straight away, and you will not be able to take it again. Telling your customer why costs you nothing and saves them guessing.'
+                  : errand.runner_id
+                    ? 'Your runner is already on it, so let them know why.'
+                    : 'It stops looking for a runner. You can post it again later.'}
+              </p>
+              <label htmlFor="cancel-reason" className="sr-only">Why?</label>
+              <input
+                id="cancel-reason" value={cancelReason} autoFocus maxLength={140}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder={isRunner ? 'My bike broke down' : 'I no longer need this'}
+                className="w-full rounded-xl border border-[#2a2a2a] bg-[#0d0d0d] px-4 py-2.5 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-[#FF9933]"
+              />
+              <div className="flex flex-wrap gap-3">
+                <button
+                  onClick={async () => {
+                    setCancelling(false);
+                    await act(() => cancelErrand(errand.id, cancelReason.trim() || undefined));
+                  }}
+                  disabled={busy}
+                  className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold border border-red-500/40 text-red-300 hover:bg-red-500/10 transition-colors disabled:opacity-60"
+                >
+                  {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <XCircle className="w-4 h-4" />}
+                  {isRunner ? 'Hand it back' : 'Cancel the errand'}
+                </button>
+                <button onClick={() => { setCancelling(false); setError(null); }} disabled={busy}
+                  className="rounded-xl px-4 py-2.5 text-sm font-medium text-gray-400 hover:text-white transition-colors disabled:opacity-60">
+                  Never mind
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* The bill. An inline form, not a dialog: it has to carry a FILE, and a window.prompt()
               cannot — which is how receipt_url came to be scored but never writable. */}

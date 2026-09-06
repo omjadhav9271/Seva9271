@@ -303,6 +303,14 @@ export async function errandReceiptSignedUrl(
 export const cancelErrand = (id: string, reason?: string) =>
   call('cancel_errand', { p_errand_id: id, p_reason: reason ?? null });
 
+/* Recovery. See 20260910120000 — a runner cancelling now returns the errand to the pool rather
+   than killing it, and these two are the controls the copy had been promising all along. */
+export const editErrandFee = (id: string, amount: number) =>
+  call('edit_errand_fee', { p_errand_id: id, p_amount: amount });
+
+export const repostErrand = (id: string, fee?: number | null) =>
+  call('repost_errand', { p_errand_id: id, p_errand_fee: fee ?? null });
+
 /* ── the settlement handshake ───────────────────────────────────────────────
  *
  * How the two of them reach and pay each other. Same shape as errandLocation(): the server
