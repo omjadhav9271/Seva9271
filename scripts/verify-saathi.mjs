@@ -292,8 +292,21 @@ if (locRunnerPost?.[0]?.revealed && locRunnerPost[0].pickup_address?.includes('V
 const { error: cancelErr } = await runner.rpc('cancel_errand', { p_errand_id: eAt, p_reason: 'verify sweep' });
 if (cancelErr) no('cancel_errand failed: ' + errMsg(cancelErr));
 const { data: locAfterCancel } = await runner.rpc('errand_location', { p_errand_id: eAt });
-if (locAfterCancel?.[0] && locAfterCancel[0].revealed === false && locAfterCancel[0].pickup_address === null) {
-  ok('🔴 after cancellation the address is withheld again — and the pincode still shows');
+/* TWO ACCEPTABLE SHAPES, and the second is stronger.
+
+   This used to assert a row with `revealed: false` — the errand still had you as its runner, and
+   the address was withheld. Since 20260910120000 a RUNNER cancelling hands the errand back to the
+   pool: status returns to 'posted' and runner_id is cleared, so the ex-runner is no longer a party
+   and errand_location returns NO ROW at all. That is more private, not less — they cannot even
+   learn the errand still exists — so the assertion checks the PROPERTY (the address is not
+   readable) rather than one of the two shapes that satisfy it. */
+const rowAfter = locAfterCancel?.[0] ?? null;
+const addressClosed = rowAfter === null
+  || (rowAfter.revealed === false && rowAfter.pickup_address === null);
+if (addressClosed) {
+  ok(rowAfter === null
+    ? '🔴 after handing it back the ex-runner is not a party at all — no row, not even a withheld one'
+    : '🔴 after cancellation the address is withheld again — and the pincode still shows');
 } else no('cancelling did not close the reveal: ' + JSON.stringify(locAfterCancel));
 
 // ---------------------------------------------------------------- (f) the fee bid
