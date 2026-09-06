@@ -792,8 +792,16 @@ export default function ErrandPage() {
               </div>
 
               <div>
+                {/* 🔴 PROOF, NOT A BILL. This asked only for a receipt and, when there were no
+                    goods, said none was needed and none was expected — correct about a BILL and
+                    wrong about the JOB. Queue for me, drop these keys, collect this parcel are
+                    the majority of errands and the whole goods-free segment opened to new runners,
+                    and every one of them used to end on nobody's word but the runner's. Since
+                    errands became disputable (20260913120000) this attachment is the ONLY artefact
+                    a case can turn on: errand disputes cannot carry evidence files, because
+                    evidence storage is keyed on a booking an errand does not have. */}
                 <label htmlFor="receipt-file" className="block text-sm font-medium text-white mb-1.5">
-                  A photo of the bill
+                  {Number(finalCost) > 0 ? 'A photo of the bill' : 'A photo showing it is done'}
                 </label>
                 <input
                   id="receipt-file" type="file" accept="image/*,application/pdf"
@@ -809,9 +817,18 @@ export default function ErrandPage() {
                   <Receipt className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-teal-400" />
                   {Number(finalCost) > 0
                     ? 'Your customer sees this bill. Finishing a shopping errand without one lowers your trust score — it is the only proof of what their money bought.'
-                    : 'Nothing bought, so no bill is needed and none is expected of you.'}
+                    : 'The parcel at their door, the stamped slip, the token, the receipt from the counter — whatever shows you did it. Your customer sees it, and if they ever say it was not done this is the only thing that speaks for you.'}
                 </p>
               </div>
+
+              {!receipt && (
+                <p className="text-xs text-[#FF9933] flex items-start gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+                  You can finish without a photo, and sometimes there is nothing to photograph —
+                  but errands closed without one count against your trust score, and leave you
+                  nothing to point at if this is ever questioned.
+                </p>
+              )}
 
               <div className="flex flex-wrap gap-3">
                 <button onClick={submitCompletion} disabled={busy || uploading}

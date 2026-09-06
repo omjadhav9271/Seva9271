@@ -10,6 +10,7 @@ import { ArrowLeft, Scale, MessageSquare, CreditCard, ShieldCheck, Clock, Phone,
 import { supabase, type Dispute, type DisputeOutcome, type Message, type DisputeEvidence } from '@/lib/supabase';
 import { useAdminGuard, REASON_LABELS, OUTCOME_LABELS, adminDisputeRefund, fetchDisputeContacts, type DisputeContacts } from '@/lib/admin';
 import { ERRAND_OUTCOME_LABELS } from '@/lib/disputes';
+import { errandReceiptSignedUrl, rupees } from '@/lib/errands';
 import { shortId, inr } from '@/lib/disputes';
 import { listEvidence, evidenceSignedUrl } from '@/lib/dispute-evidence';
 import { fetchServiceLocation } from '@/lib/bookings';
@@ -93,6 +94,16 @@ const suggestFault = (o: DisputeOutcome | ''): 'customer' | 'provider' | 'none' 
     : (o === 'partial' || o === 'no_fault') ? 'none'
     : '';
 
+type ErrandCase = {
+  id: string; title: string; description: string; status: string;
+  errand_fee: number; goods_estimate: number; final_goods_cost: number | null;
+  prepaid_goods: boolean; platform_fee: number | null;
+  receipt_url: string | null; has_proof: boolean;
+  customer_name: string | null; runner_name: string | null;
+  needed_by: string | null; created_at: string; accepted_at: string | null;
+  completed_at: string | null; settled_at: string | null;
+};
+
 export default function AdminDisputeDetailPage({ params }: { params: { id: string } }) {
   const guard = useAdminGuard();
   const [dispute, setDispute] = useState<Dispute | null>(null);
@@ -111,6 +122,12 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
   const [fault, setFault] = useState<'customer' | 'provider' | 'none' | ''>('');
   const [notes, setNotes] = useState('');
   const [refundAmt, setRefundAmt] = useState('');
+  /* An errand case has no booking bundle — no timeline, no chat, no payments — so this page was
+     rendering a column of dashes at an admin who has to decide something. This is the errand's
+     equivalent, and the proof attached at completion is the only artefact the case can turn on:
+     errand disputes cannot carry evidence files, because evidence storage is keyed on a booking. */
+  const [errandCase, setErrandCase] = useState<ErrandCase | null>(null);
+  const [proofUrl, setProofUrl] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
 
   const loadAll = useCallback(async () => {
@@ -127,6 +144,13 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
     const bookingId = disputeRow.booking_id;
     if (!bookingId) {
       setBooking(null); setEvents([]); setMessages([]); setPayTx([]);
+      if (disputeRow.errand_id) {
+        const { data: ec } = await supabase.rpc('admin_errand_case', { p_errand_id: disputeRow.errand_id });
+        const row = (ec?.[0] as ErrandCase) ?? null;
+        setErrandCase(row);
+        // Signed per view; the errand-receipts read policy already admits an admin.
+        setProofUrl(row?.receipt_url ? await errandReceiptSignedUrl(row.receipt_url) : null);
+      }
       setLoading(false);
       return;
     }
@@ -342,7 +366,77 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
 
         <div className="grid lg:grid-cols-2 gap-6">
           <div className="space-y-6">
+            {/* An ERRAND case, with the facts that exist for one. The booking panel below renders
+                a grid of dashes for these — no service, no schedule, no payment status — at an
+                admin who has to assign fault, so it is replaced rather than left to degrade. */}
+            {errandCase && (
+              <div className="bg-[#161616] border border-[#2a2a2a] rounded-2xl p-5">
+                <h2 className="font-bold text-white text-sm uppercase tracking-wide mb-4 flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-[#FF9933]" />The errand
+                </h2>
+                <p className="text-sm text-white font-medium">{errandCase.title}</p>
+                <p className="text-xs text-gray-400 mt-1 mb-4">{errandCase.description}</p>
+                <div className="grid grid-cols-2 gap-3 text-sm">
+                  <div><span className="text-gray-500 text-xs">Runner</span><p className="text-white">{errandCase.runner_name ?? '—'}</p></div>
+                  <div><span className="text-gray-500 text-xs">Customer</span><p className="text-white">{errandCase.customer_name ?? '—'}</p></div>
+                  <div><span className="text-gray-500 text-xs">Errand fee</span><p className="text-[#FF9933] font-bold">{rupees(errandCase.errand_fee)}</p></div>
+                  <div>
+                    <span className="text-gray-500 text-xs">
+                      {errandCase.prepaid_goods ? 'Goods (paid at the shop)' : 'Goods'}
+                    </span>
+                    <p className="text-white">
+                      {Number(errandCase.final_goods_cost ?? errandCase.goods_estimate) > 0
+                        ? rupees(errandCase.final_goods_cost ?? errandCase.goods_estimate)
+                        : 'none'}
+                    </p>
+                  </div>
+                  <div><span className="text-gray-500 text-xs">Accepted</span><p className="text-white">{errandCase.accepted_at ? fmtTime(errandCase.accepted_at) : '—'}</p></div>
+                  <div><span className="text-gray-500 text-xs">Marked done</span><p className="text-white">{errandCase.completed_at ? fmtTime(errandCase.completed_at) : '—'}</p></div>
+                  <div><span className="text-gray-500 text-xs">Settled</span><p className="text-white">{errandCase.settled_at ? fmtTime(errandCase.settled_at) : 'not settled'}</p></div>
+                  <div><span className="text-gray-500 text-xs">Seva&apos;s fee</span><p className="text-white">{errandCase.platform_fee != null ? rupees(errandCase.platform_fee) : '—'}</p></div>
+                </div>
+
+                {/* 🔴 THE ONLY EVIDENCE THIS CASE HAS. Errand disputes cannot carry attachments —
+                    evidence storage is keyed on a booking — so whether the runner attached proof
+                    at completion decides what there is to look at. Its ABSENCE is a finding too,
+                    and is said as plainly as its presence. */}
+                <div className={`mt-4 rounded-xl border px-4 py-3 ${
+                  errandCase.has_proof
+                    ? 'border-[#2a2a2a] bg-[#0f0f0f]'
+                    : 'border-orange-500/30 bg-orange-500/[0.06]'
+                }`}>
+                  <p className="text-xs font-semibold text-white mb-1">
+                    {errandCase.has_proof ? 'Proof attached at completion' : 'No proof was attached'}
+                  </p>
+                  {errandCase.has_proof ? (
+                    proofUrl ? (
+                      <a href={proofUrl} target="_blank" rel="noopener noreferrer"
+                        className="text-xs font-medium text-[#FF9933] hover:text-[#e8872e]">
+                        Open it
+                      </a>
+                    ) : (
+                      <p className="text-xs text-gray-500">Could not sign a link to it just now.</p>
+                    )
+                  ) : (
+                    <p className="text-xs text-gray-400">
+                      The runner closed this errand without a photo. That is allowed and it counts
+                      against their trust score — but it means the only account of what happened is
+                      what each party has written above.
+                    </p>
+                  )}
+                </div>
+
+                {errandCase.prepaid_goods && (
+                  <p className="text-xs text-teal-300 mt-3">
+                    The customer paid the shop directly, so the runner never held their money and
+                    only the fee passed between them.
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Booking + money summary */}
+            {!errandCase && (
             <div className="bg-[#161616] border border-[#2a2a2a] rounded-2xl p-5">
               <h2 className="font-bold text-white text-sm uppercase tracking-wide mb-4 flex items-center gap-2">
                 <CreditCard className="w-4 h-4 text-[#FF9933]" />Booking &amp; money
@@ -368,6 +462,7 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
                 </div>
               )}
             </div>
+            )}
 
             {/* Both parties + reputations */}
             <div className="bg-[#161616] border border-[#2a2a2a] rounded-2xl p-5">
@@ -422,7 +517,11 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-gray-500">Contact details unavailable.</p>
+                <p className="text-xs text-gray-500">
+                  {errandCase
+                    ? 'Both parties exchanged numbers directly for this errand — open it from the queue link to see them.'
+                    : 'Contact details unavailable.'}
+                </p>
               )}
               <p className="text-[11px] text-gray-600 mt-3">
                 Visible to admins only — never to the other party. Call or email either side to
@@ -436,7 +535,11 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
                 <Clock className="w-4 h-4 text-[#FF9933]" />Timeline
               </h2>
               {events.length === 0 ? (
-                <p className="text-xs text-gray-500">No events recorded.</p>
+                <p className="text-xs text-gray-500">
+                  {errandCase
+                    ? 'This is a booking timeline; an errand keeps its own, and its key moments are in the errand panel above.'
+                    : 'No events recorded.'}
+                </p>
               ) : (
                 <div className="space-y-0">
                   {events.map((e, i) => (
@@ -558,7 +661,7 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
                 <span className="text-gray-500 font-normal normal-case">({evidence.length} file{evidence.length === 1 ? '' : 's'})</span>
               </h2>
               {evidence.length === 0 ? (
-                <p className="text-xs text-gray-500">No evidence submitted by either party yet — you may want to wait before assigning fault.</p>
+                <p className="text-xs text-gray-500">{errandCase ? 'Files cannot be attached to an errand case — the proof the runner attached at completion, shown above, is the evidence this turns on.' : 'No evidence submitted by either party yet — you may want to wait before assigning fault.'}</p>
               ) : (
                 <div className="space-y-4">
                   {(['customer', 'provider'] as const).map((r) => {
@@ -606,7 +709,11 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
                 <span className="text-gray-500 font-normal normal-case">({messages.length} messages, immutable)</span>
               </h2>
               {messages.length === 0 ? (
-                <p className="text-xs text-gray-500">No messages on this booking.</p>
+                <p className="text-xs text-gray-500">
+                  {errandCase
+                    ? 'A Saathi errand has no chat thread — the two of them spoke by phone, so there is nothing here to read.'
+                    : 'No messages on this booking.'}
+                </p>
               ) : (
                 <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
                   {messages.map((m) => (
