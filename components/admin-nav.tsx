@@ -8,10 +8,13 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Scale, BadgeCheck, Tag, LayoutDashboard } from 'lucide-react';
+import { Scale, BadgeCheck, Tag, LayoutDashboard, Footprints } from 'lucide-react';
 
 const TABS = [
   { href: '/admin', label: 'Overview', icon: LayoutDashboard, exact: true },
+  /* Second, not last: Saathi is the only live service, so its health is the thing an admin
+     should reach fastest. The queues below it are about the flow that is not selling yet. */
+  { href: '/admin/errands', label: 'Errands', icon: Footprints },
   { href: '/admin/disputes', label: 'Disputes', icon: Scale },
   { href: '/admin/providers', label: 'Providers', icon: BadgeCheck },
   { href: '/admin/categories', label: 'Categories', icon: Tag },

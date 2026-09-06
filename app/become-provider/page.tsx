@@ -21,6 +21,8 @@ import {
   setServiceBase, type GeocodeHit,
 } from '@/lib/matching';
 import TrustTierBadge from '@/components/trust-tier-badge';
+import { PayoutDetailsCard } from '@/components/payout-details';
+import { fetchMyRunnerId, fetchMyPayoutDetails, type PayoutDetails } from '@/lib/errands';
 import LiveSelfieCapture from '@/components/live-selfie-capture';
 import type {
   KycDocument, CategoryKycRequirement, DocumentChecklistItem, ProviderExperience,
@@ -64,6 +66,23 @@ export default function BecomeProviderPage() {
   const [experience, setExperience] = useState<ProviderExperience[]>([]);
   const [expForm, setExpForm] = useState({ employer: '', role: '', from: '', to: '' });
   const [submitting, setSubmitting] = useState(false);
+  /* Is this provider a Saathi RUNNER, and can they be paid?
+   *
+   * This page was written for the escrow flow and never revisited when the only live category
+   * turned out to be a lead-model one. An approved runner was being told "customers can book you
+   * now" (nobody books an errand), pointed at /bookings (the wrong flow entirely), and offered a
+   * whole card of hourly-rate and auto-accept controls that the errand path never reads — while
+   * the one field that now gates their ability to earn, their UPI address, appeared nowhere.
+   *
+   * runnerId is the switch. Null for a provider in some other category, so their page is unchanged.
+   */
+  const [runnerId, setRunnerId] = useState<string | null>(null);
+  const [payout, setPayout] = useState<PayoutDetails | null>(null);
+  const loadRunner = useCallback(async () => {
+    const [rid, pay] = await Promise.all([fetchMyRunnerId(), fetchMyPayoutDetails()]);
+    setRunnerId(rid); setPayout(pay);
+  }, []);
+  useEffect(() => { if (user) loadRunner(); }, [user, loadRunner]);
   /* Step 11 — the STATIC service base. A typed address geocoded to a point, NOT the device's live
      position: a provider isn't always standing at their base, and the base is what ranking needs
      (live position is Step-15 tracking). Held here until the provider row exists, then written by
@@ -288,20 +307,53 @@ export default function BecomeProviderPage() {
     if (status === 'approved') {
       return (
         <StatusShell icon={<CheckCircle className="w-12 h-12 text-[#138808]" />} tone="#138808"
-          title="You're live." body="Your profile is verified and customers can book you now.">
+          title="You're live."
+          body={runnerId
+            ? 'Your profile is verified. Errands near you are waiting to be picked up.'
+            : 'Your profile is verified and customers can book you now.'}>
           {/* What customers see about what you have been checked FOR. Verifying another document
               or a work history raises it automatically; letting one expire lowers it again. */}
           <div className="flex justify-center mb-6">
             <TrustTierBadge tier={application.trust_tier} showMeaning />
           </div>
+          {/* The primary action is where this person actually earns. For a runner that is the
+              errand feed, not /bookings — an errand never becomes a booking, so that link led to
+              a permanently empty list. */}
           <div className="flex flex-col sm:flex-row gap-3 justify-center mb-8">
-            <Link href={`/providers/${application.id}`} className="saffron-btn px-6 py-3 rounded-xl font-semibold text-sm">
-              View my public profile
-            </Link>
-            <Link href="/bookings" className="px-6 py-3 rounded-xl border border-[#2a2a2a] text-sm text-gray-300 hover:text-white transition-colors">
-              Go to my bookings
-            </Link>
+            {runnerId ? (
+              <>
+                <Link href="/services/saathi/runner" className="saffron-btn px-6 py-3 rounded-xl font-semibold text-sm">
+                  Find errands near me
+                </Link>
+                <Link href={`/providers/${application.id}`} className="px-6 py-3 rounded-xl border border-[#2a2a2a] text-sm text-gray-300 hover:text-white transition-colors">
+                  View my public profile
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link href={`/providers/${application.id}`} className="saffron-btn px-6 py-3 rounded-xl font-semibold text-sm">
+                  View my public profile
+                </Link>
+                <Link href="/bookings" className="px-6 py-3 rounded-xl border border-[#2a2a2a] text-sm text-gray-300 hover:text-white transition-colors">
+                  Go to my bookings
+                </Link>
+              </>
+            )}
           </div>
+
+          {/* 🔴 THE FIELD THAT GATES EARNING. accept_errand refuses a runner with no UPI address
+              (20260908120000), and until now the only place to set one was a card on the errand
+              feed — so a runner who never went looking could be approved, verified, notified, and
+              still unable to take a single job. It belongs on the page they land on. */}
+          {runnerId && payout && (
+            <div className="mb-8 text-left">
+              <PayoutDetailsCard
+                details={payout}
+                tone={payout.upi_vpa ? 'settings' : 'prompt'}
+                onSaved={loadRunner}
+              />
+            </div>
+          )}
           {/* Step 11: a live provider with no service base is invisible to nearby search, which is
               the worst version of this — approved, bookable, and findable by nobody. Saves through
               its own RPC, so moving your base never sends you back through the application gate. */}
@@ -309,8 +361,15 @@ export default function BecomeProviderPage() {
             userId={user?.id ?? null}
             defaultQuery={[application.address, application.city].filter(Boolean).join(', ')} />
           {/* Step 10: only an approved provider can be booked, so only they can be haggled with —
-              start_negotiation refuses anyone else. */}
-          <PricingSection providerId={application.id} />
+              start_negotiation refuses anyone else.
+
+              HIDDEN FOR RUNNERS, because none of it reaches the errand flow. An errand's price is
+              the customer's fee plus whatever the runner counters with through counter_errand_fee;
+              list_price, floor_price, auto_accept_threshold and max_counter_rounds are read by the
+              BOOKING path only. Showing a runner four pricing controls that change nothing is
+              worse than showing them none — they will set them, and then wonder why every errand
+              still arrives at the customer's number. */}
+          {!runnerId && <PricingSection providerId={application.id} />}
           <DocumentSection checklist={checklist} uploading={uploading} idTypes={idTypes}
             onIdType={(code, v) => setIdTypes((prev) => ({ ...prev, [code]: v }))}
             onFile={handleFile} onDigiLocker={tryDigiLocker} />

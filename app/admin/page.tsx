@@ -6,16 +6,16 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Scale, BadgeCheck, Tag, ChevronRight, ShieldCheck } from 'lucide-react';
+import { Scale, BadgeCheck, Tag, ChevronRight, ShieldCheck, Footprints } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAdminGuard, fetchProviderApplications } from '@/lib/admin';
 import AdminNav from '@/components/admin-nav';
 
-type Counts = { disputes: number | null; providers: number | null; categories: number | null };
+type Counts = { disputes: number | null; providers: number | null; categories: number | null; openErrands: number | null };
 
 export default function AdminHomePage() {
   const guard = useAdminGuard();
-  const [counts, setCounts] = useState<Counts>({ disputes: null, providers: null, categories: null });
+  const [counts, setCounts] = useState<Counts>({ disputes: null, providers: null, categories: null, openErrands: null });
 
   useEffect(() => {
     if (guard !== 'ok') return;
@@ -33,12 +33,14 @@ export default function AdminHomePage() {
       // compiling /api/admin/provider-applications on first request (the same measurement showed
       // 12s on cold runs and 1.5s thereafter, with or without this change) and does not happen in
       // a production build. Do not "fix" that by restructuring this further.
-      const [disputes, apps, categories] = await Promise.all([
+      const [disputes, apps, categories, errands] = await Promise.all([
         // Open disputes: admin_read_disputes opens this read; resolved ones are not "waiting".
         supabase.from('disputes').select('id', { head: true, count: 'exact' }).neq('status', 'resolved'),
         // Applications come from the service-role route — the kyc_* columns carry no client grant.
         fetchProviderApplications(),
         supabase.from('service_categories').select('id', { head: true, count: 'exact' }),
+        // Saathi is the only live service; how many of its errands are still looking for someone.
+        supabase.rpc('admin_errand_health', { p_days: 7 }),
       ]);
       if (!active) return;
       // A failed count stays null so the card keeps showing "—". `?? 0` would render a confident
@@ -48,6 +50,7 @@ export default function AdminHomePage() {
         disputes: disputes.error ? null : disputes.count ?? 0,
         providers: 'data' in apps ? (apps.data.applications ?? []).filter((a) => a.status === 'pending').length : null,
         categories: categories.error ? null : categories.count ?? 0,
+        openErrands: errands.error ? null : (errands.data?.[0]?.open_now ?? 0),
       });
     })();
     return () => { active = false; };
@@ -58,6 +61,11 @@ export default function AdminHomePage() {
   }
 
   const cards = [
+    {
+      href: '/admin/errands', icon: Footprints, title: 'Errands',
+      blurb: 'Saathi is the only live service. Fill rate, and whether dispatch is reaching anyone.',
+      count: counts.openErrands, unit: 'looking',
+    },
     {
       href: '/admin/disputes', icon: Scale, title: 'Disputes',
       blurb: 'Cases waiting on a decision, with the full evidence bundle behind each.',
@@ -70,8 +78,8 @@ export default function AdminHomePage() {
     },
     {
       href: '/admin/categories', icon: Tag, title: 'Service categories',
-      blurb: 'What the marketplace sells. Only admins can add or remove one.',
-      count: counts.categories, unit: 'live',
+      blurb: 'What the marketplace sells, and how Seva engages with each one’s money.',
+      count: counts.categories, unit: 'in the catalogue',
     },
   ];
 

@@ -19,11 +19,12 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Footprints, MapPin, Wallet, ArrowRight, Plus, X, Loader2, Info, Bike, ShieldCheck,
+  Footprints, MapPin, Wallet, ArrowRight, Plus, X, Loader2, Info, Bike, ShieldCheck, Phone,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import {
   fetchMyErrands, fetchMyRunnerId, postErrand, ERRAND_STATUS, rupees,
+  fetchMyPayoutDetails, saveMyPayoutDetails,
   type ErrandRow,
 } from '@/lib/errands';
 import ErrandLocation, { type ErrandFix } from '@/components/errand-location';
@@ -60,11 +61,26 @@ export default function SaathiPage() {
      version this replaced let the customer pin either stop and cleared the other — correct, and
      still pointless, because both ended up feeding the same single anchor. */
   const [pickupFix, setPickupFix] = useState<ErrandFix | null>(null);
+  /* The customer's own number, asked for ONLY when we do not already have one.
+   *
+   * errand_contact() reveals each side's phone to the other once an errand is taken
+   * (20260908120000) — but a customer is never asked for one anywhere in signup or in this form,
+   * so for most of them the runner's "Call" button had nothing behind it and the panel read "No
+   * number on file for them". Half a contact channel is arguably worse than none: the runner is
+   * told they can reach someone and then finds they cannot.
+   *
+   * Asked here rather than at signup because here is where it is obviously FOR something. Null
+   * while unknown, '' once we know there is none to show. */
+  const [myPhone, setMyPhone] = useState<string | null>(null);
+  const [phoneInput, setPhoneInput] = useState('');
 
   const load = useCallback(async () => {
-    const [rows, rid] = await Promise.all([fetchMyErrands(), fetchMyRunnerId()]);
+    const [rows, rid, pay] = await Promise.all([
+      fetchMyErrands(), fetchMyRunnerId(), fetchMyPayoutDetails(),
+    ]);
     setErrands(rows);
     setRunnerId(rid);
+    setMyPhone(pay?.phone ?? '');
     setLoading(false);
   }, []);
 
@@ -100,6 +116,14 @@ export default function SaathiPage() {
       return;
     }
     setPosting(true);
+    /* Saved before the errand exists, so a runner accepting seconds later already has a number to
+       call. A failure here is not fatal to the errand — the phone is a nicety compared with the
+       job being posted at all — so it is reported and stepped over rather than aborting. */
+    if (!myPhone && phoneInput.trim()) {
+      const { error: pErr } = await saveMyPayoutDetails(null, phoneInput.trim());
+      if (pErr) { setPosting(false); setError(pErr); return; }
+      setMyPhone(phoneInput.trim());
+    }
     const { error: err, data } = await postErrand({
       title: title.trim(), description: description.trim(),
       errandFee: feeNum, goodsEstimate: goodsNum,
@@ -277,6 +301,32 @@ export default function SaathiPage() {
                 person alone.
               </p>
             </div>
+
+            {/* Only when we have none. A customer who has already given us one is not asked
+                again — a form that re-asks for what it knows reads as a form that is not paying
+                attention. */}
+            {myPhone === '' && (
+              <div className="rounded-2xl border border-[#2a2a2a] bg-[#0f0f0f]/40 p-4 sm:p-5">
+                <label htmlFor="errand-phone" className="block text-sm font-medium text-gray-300 mb-1.5">
+                  Your mobile number
+                </label>
+                <div className="flex items-center gap-2 bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl px-4 py-3 focus-within:border-[#FF9933]/50 max-w-xs">
+                  <Phone className="w-3.5 h-3.5 text-gray-500 flex-shrink-0" />
+                  <span className="text-gray-500 text-sm">+91</span>
+                  <input
+                    id="errand-phone" value={phoneInput} onChange={(e) => setPhoneInput(e.target.value)}
+                    inputMode="numeric" autoComplete="tel-national" placeholder="98765 43210"
+                    className="flex-1 min-w-0 bg-transparent text-white text-sm placeholder-gray-600 focus:outline-none"
+                  />
+                </div>
+                <p className="text-xs text-gray-500 mt-2 flex items-start gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-teal-400" />
+                  There is no chat on an errand, so this is how your runner asks you something —
+                  a shop shut, a price different from the estimate. It goes to the one runner who
+                  takes this errand, and stops being shared once it is settled.
+                </p>
+              </div>
+            )}
 
             {error && (
               <p className="text-sm text-red-300 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3">{error}</p>
