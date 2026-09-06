@@ -21,18 +21,19 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   Footprints, MapPin, Loader2, ShieldCheck, Navigation, CheckCircle2, XCircle, Wallet,
-  Clock, ArrowLeft, Lock, Receipt, Star, BadgeCheck, EyeOff, HelpCircle,
+  Clock, ArrowLeft, Lock, Receipt, Star, BadgeCheck, EyeOff, HelpCircle, Phone, Copy, Check,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { ErrandReview } from '@/components/errand-review';
 import {
   fetchErrand, fetchErrandLocation, fetchBids, fetchErrandEvents, fetchMyRunnerId,
-  fetchErrandReviews, fetchReviewDimensions, fetchRunnerProfile,
+  fetchErrandReviews, fetchReviewDimensions, fetchRunnerProfile, fetchErrandContact,
   acceptErrandBid, startErrand, completeErrand, settleErrand, cancelErrand,
   uploadErrandReceipt, errandReceiptSignedUrl, validateReceiptFile,
   ERRAND_STATUS, rupees, mapsLink, tierStyle, dimensionLabels, reviewComposite,
-  type ErrandRow, type ErrandLocation, type FeeBid, type ErrandEvent,
+  upiPayLink, telLink, prettyPhone,
+  type ErrandRow, type ErrandLocation, type FeeBid, type ErrandEvent, type ErrandContact,
   type ErrandReview as ErrandReviewRow, type ReviewDimension, type RunnerProfile,
 } from '@/lib/errands';
 
@@ -49,6 +50,11 @@ export default function ErrandPage() {
   const [reviews, setReviews] = useState<ErrandReviewRow[]>([]);
   const [dims, setDims] = useState<ReviewDimension[]>([]);
   const [runner, setRunner] = useState<RunnerProfile | null>(null);
+  /* How to reach and pay the other person. Revealed by the server for the life of the errand only
+     — see 20260908120000. Refreshed alongside the errand because the window opens on acceptance
+     and closes on settlement, both of which are status changes. */
+  const [contact, setContact] = useState<ErrandContact | null>(null);
+  const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,11 +67,11 @@ export default function ErrandPage() {
   const [billUrl, setBillUrl] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [e, loc, b, ev, rv] = await Promise.all([
+    const [e, loc, b, ev, rv, ct] = await Promise.all([
       fetchErrand(id), fetchErrandLocation(id), fetchBids(id), fetchErrandEvents(id),
-      fetchErrandReviews(id),
+      fetchErrandReviews(id), fetchErrandContact(id),
     ]);
-    setErrand(e); setLocation(loc); setBids(b); setEvents(ev); setReviews(rv);
+    setErrand(e); setLocation(loc); setBids(b); setEvents(ev); setReviews(rv); setContact(ct);
   }, [id]);
 
   useEffect(() => {
@@ -357,6 +363,104 @@ export default function ErrandPage() {
             </p>
           )}
         </section>
+
+        {/* ── reaching and paying each other ─────────────────────────────────
+            The half of "pay them directly by UPI" that was missing: an address to send it to.
+            Sits immediately under the arithmetic, because the two are one thought — here is what
+            you owe, here is where it goes.
+
+            🔴 STILL NOT A CHECKOUT. The link is a upi:// intent handed to the customer's own PSP
+            app; Seva neither routes nor confirms the money, and settle_errand remains the
+            customer's word that it arrived. Adding a webhook here would be a tax posture change.
+
+            Rendered off contact.revealed, never off the status string — the server decides, and it
+            closes this window at settlement while the address stays readable. */}
+        {contact?.revealed && (
+          <section className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-6">
+            <h2 className="font-semibold text-white mb-1 flex items-center gap-2">
+              <Phone className="w-4 h-4 text-[#FF9933]" />
+              {isRunner ? 'Your customer' : 'Paying your runner'}
+            </h2>
+            <p className="text-xs text-gray-500 mb-4">
+              {isRunner
+                ? 'Call them if something changes — a shop shut, a price different from the estimate.'
+                : 'Send it straight to them. Seva never sees this payment.'}
+            </p>
+
+            {/* The customer's half: an amount, a destination, and one tap. */}
+            {!isRunner && contact.runner_upi_vpa && (
+              <div className="rounded-xl bg-[#0f0f0f] border border-[#242424] p-4 mb-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                  <span className="text-xs uppercase tracking-wide text-gray-500">Their UPI ID</span>
+                  <span className="text-lg font-black text-white">
+                    {rupees(contact.amount_due ?? total)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="flex-1 min-w-0 truncate rounded-lg bg-[#161616] border border-[#2a2a2a] px-3 py-2 text-sm text-white font-mono">
+                    {contact.runner_upi_vpa}
+                  </code>
+                  <button
+                    onClick={() => {
+                      navigator.clipboard?.writeText(contact.runner_upi_vpa ?? '')
+                        .then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })
+                        .catch(() => setError('Could not copy — select the ID and copy it by hand.'));
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium border border-[#2a2a2a] text-gray-300 hover:text-white hover:border-[#3a3a3a] transition-colors"
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                {/* An intent link, so on a phone this is one tap into GPay/PhonePe/Paytm with the
+                    amount and the note already filled. On a desktop nothing happens, which is
+                    exactly why the ID above is shown plainly rather than hidden behind this. */}
+                <a
+                  href={upiPayLink(
+                    contact.runner_upi_vpa,
+                    contact.counterparty_name,
+                    Number(contact.amount_due ?? total),
+                    errand.title,
+                  )}
+                  className="mt-3 inline-flex items-center gap-2 saffron-btn rounded-xl px-5 py-2.5 text-sm font-semibold"
+                >
+                  <Wallet className="w-4 h-4" /> Pay {rupees(contact.amount_due ?? total)} by UPI
+                </a>
+                <p className="text-xs text-gray-500 mt-2.5">
+                  Opens your UPI app on a phone. On a computer, copy the ID above instead. Come
+                  back and confirm once it has gone through.
+                </p>
+              </div>
+            )}
+
+            {/* Both halves: a number to call. There is no chat on an errand, and this is why. */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm text-white truncate">
+                  {contact.counterparty_name ?? (isRunner ? 'Your customer' : 'Your runner')}
+                </p>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  {contact.counterparty_phone
+                    ? prettyPhone(contact.counterparty_phone)
+                    : 'No number on file for them.'}
+                </p>
+              </div>
+              {contact.counterparty_phone && (
+                <a
+                  href={telLink(contact.counterparty_phone)}
+                  className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold border border-[#2a2a2a] text-white hover:border-[#FF9933]/50 transition-colors"
+                >
+                  <Phone className="w-4 h-4 text-[#FF9933]" /> Call
+                </a>
+              )}
+            </div>
+
+            <p className="text-xs text-gray-500 mt-4 flex items-start gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-teal-400" />
+              Shared with you only for this errand, and only until it is settled.
+            </p>
+          </section>
+        )}
 
         {/* ── counter-offers, for the customer to choose between ─────────────── */}
         {isCustomer && errand.status === 'posted' && pendingBids.length > 0 && (

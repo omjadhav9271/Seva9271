@@ -26,10 +26,11 @@ import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import {
   fetchOpenErrands, fetchMyRunnerId, fetchRunnerTier, fetchMyDimensions,
-  acceptErrand, counterErrandFee,
+  fetchMyPayoutDetails, acceptErrand, counterErrandFee,
   errandDistance, rupees, tierStyle,
-  type OpenErrand, type RunnerTier, type DimensionScore,
+  type OpenErrand, type RunnerTier, type DimensionScore, type PayoutDetails,
 } from '@/lib/errands';
+import { PayoutDetailsCard } from '@/components/payout-details';
 
 export default function RunnerFeedPage() {
   const { user, loading: authLoading } = useAuth();
@@ -47,16 +48,22 @@ export default function RunnerFeedPage() {
      window.prompt(): a tab-modal dialog blocks the whole page, including any automation. */
   const [counterFor, setCounterFor] = useState<string | null>(null);
   const [counterAmount, setCounterAmount] = useState('');
+  /* Where this runner gets paid. accept_errand REFUSES without a UPI ID, so this is not a profile
+     setting that can wait — it is a precondition of the only button on the page. Loaded with the
+     feed so the card can be shown before they hit the server rule rather than after. */
+  const [payout, setPayout] = useState<PayoutDetails | null>(null);
 
   const load = useCallback(async (rid: string | null, km: number) => {
-    const [rows, t, d] = await Promise.all([
+    const [rows, t, d, pay] = await Promise.all([
       fetchOpenErrands(km, 40),
       rid ? fetchRunnerTier(rid) : Promise.resolve(null),
       rid ? fetchMyDimensions() : Promise.resolve([]),
+      fetchMyPayoutDetails(),
     ]);
     setFeed(rows);
     setTier(t);
     setDims(d);
+    setPayout(pay);
   }, []);
 
   useEffect(() => {
@@ -268,6 +275,17 @@ export default function RunnerFeedPage() {
       </div>
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-4">
+        {/* Before the feed, because it gates the feed. A runner with no UPI ID can read every
+            errand here and take none of them, and finding that out from a server error on the one
+            button you came to press is the worst possible way to learn it. */}
+        {payout && (
+          <PayoutDetailsCard
+            details={payout}
+            tone={payout.upi_vpa ? 'settings' : 'prompt'}
+            onSaved={() => { fetchMyPayoutDetails().then(setPayout); }}
+          />
+        )}
+
         {error && (
           <p className="text-sm text-red-300 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3">{error}</p>
         )}
@@ -334,7 +352,8 @@ export default function RunnerFeedPage() {
               ) : (
                 <div className="mt-4 flex flex-wrap items-center gap-3">
                   <button
-                    onClick={() => take(e.id)} disabled={busy === e.id}
+                    onClick={() => take(e.id)} disabled={busy === e.id || !payout?.upi_vpa}
+                    title={payout?.upi_vpa ? undefined : 'Add your UPI ID first — your customer pays you directly.'}
                     className="inline-flex items-center gap-2 saffron-btn rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
                   >
                     {busy === e.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Bike className="w-4 h-4" />}

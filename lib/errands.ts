@@ -303,6 +303,68 @@ export async function errandReceiptSignedUrl(
 export const cancelErrand = (id: string, reason?: string) =>
   call('cancel_errand', { p_errand_id: id, p_reason: reason ?? null });
 
+/* ── the settlement handshake ───────────────────────────────────────────────
+ *
+ * How the two of them reach and pay each other. Same shape as errandLocation(): the server
+ * decides what is revealed and hands back an honest `revealed` flag, so an absent number here
+ * means it genuinely was not sent — never that the browser hid it. See 20260908120000.
+ */
+export type ErrandContact = {
+  errand_id: string;
+  viewer_role: 'customer' | 'runner' | 'admin';
+  revealed: boolean;
+  counterparty_name: string | null;
+  counterparty_phone: string | null;
+  runner_upi_vpa: string | null;
+  amount_due: number | null;
+};
+
+export async function fetchErrandContact(errandId: string): Promise<ErrandContact | null> {
+  const { data, error } = await supabase.rpc('errand_contact', { p_errand_id: errandId });
+  if (error) { console.error('errand_contact failed:', error.message); return null; }
+  return (data?.[0] as ErrandContact) ?? null;
+}
+
+export type PayoutDetails = { upi_vpa: string | null; phone: string | null; is_runner: boolean };
+
+export async function fetchMyPayoutDetails(): Promise<PayoutDetails | null> {
+  const { data, error } = await supabase.rpc('my_payout_details');
+  if (error) { console.error('my_payout_details failed:', error.message); return null; }
+  return (data?.[0] as PayoutDetails) ?? null;
+}
+
+export const saveMyPayoutDetails = (upiVpa: string | null, phone: string | null) =>
+  call('set_my_payout_details', { p_upi_vpa: upiVpa, p_phone: phone });
+
+/* A UPI intent link. On a phone this opens GPay/PhonePe/Paytm with everything filled in; on a
+ * desktop it does nothing, which is why the raw VPA is always shown beside it rather than behind
+ * it. `tn` is the note the payee sees on their statement — the errand title, trimmed, because
+ * some PSP apps silently drop a long one and then the runner cannot tell two payments apart.
+ *
+ * Everything is encodeURIComponent'd: an `&` in a business name would otherwise inject a
+ * parameter, and `am` must be a plain decimal or the app opens with an empty amount.
+ */
+export function upiPayLink(
+  vpa: string, payeeName: string | null, amount: number, note?: string,
+): string {
+  const p = new URLSearchParams({
+    pa: vpa,
+    pn: (payeeName ?? 'Saathi runner').slice(0, 50),
+    am: Number(amount).toFixed(2),
+    cu: 'INR',
+  });
+  if (note) p.set('tn', `Seva errand: ${note}`.slice(0, 80));
+  return `upi://pay?${p.toString()}`;
+}
+
+/* Digits only, so `tel:` works on every dialler. Stored bare by set_my_payout_details; the +91 is
+   added here because that is a display and dialling concern, not a storage one. */
+export const telLink = (phone: string) => `tel:+91${phone.replace(/[^0-9]/g, '')}`;
+export const prettyPhone = (phone: string) => {
+  const d = phone.replace(/[^0-9]/g, '');
+  return d.length === 10 ? `+91 ${d.slice(0, 5)} ${d.slice(5)}` : phone;
+};
+
 /* ── trust: the visible half ────────────────────────────────────────────────
  *
  * 🔴 NOTHING HERE CAN SEE A WEIGHT. `errand_review_dimensions.weight` has no SELECT grant, so the
