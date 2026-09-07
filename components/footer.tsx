@@ -48,9 +48,12 @@ const becomeProvider: FooterLink = { label: 'Become a Provider', href: '/become-
 
 const support: FooterLink[] = [
   { label: 'Help Center', soon: true },
-  { label: 'Safety Guidelines', soon: true },
-  { label: 'Privacy Policy', soon: true },
-  { label: 'Terms of Service', soon: true },
+  /* `public: true` matters as much as the href — these have to be readable WITHOUT an account.
+     A terms page behind a login is a terms page nobody agreed to, and an app-store or
+     payment-partner reviewer will not have credentials. Mirrored in components/auth-gate.tsx. */
+  { label: 'Safety Guidelines', href: '/legal/safety', public: true },
+  { label: 'Privacy Policy', href: '/legal/privacy', public: true },
+  { label: 'Terms of Service', href: '/legal/terms', public: true },
 ];
 
 type FooterLink = { label: string; href?: string; soon?: boolean; public?: boolean };

@@ -16,11 +16,15 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
   Footprints, Loader2, AlertTriangle, TrendingUp, Users, Wallet, Clock, ChevronRight,
+  Receipt, Check,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAdminGuard } from '@/lib/admin';
 import AdminNav from '@/components/admin-nav';
-import { ERRAND_STATUS, rupees, type ErrandStatus } from '@/lib/errands';
+import {
+  ERRAND_STATUS, rupees, fetchFeeLedger, settleRunnerFees,
+  type ErrandStatus, type FeeLedgerRow,
+} from '@/lib/errands';
 
 type Health = {
   posted_total: number; open_now: number; in_flight: number; settled: number;
@@ -64,6 +68,13 @@ export default function AdminErrandsPage() {
   const [days, setDays] = useState(7);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /* The collection half of accrue-and-settle. Seva is never in the payment path, so the fee is a
+     debt the runner pays out of band — this is where an operator sees what is owed, sends the
+     request to the UPI address beside it, and records what came back. */
+  const [ledger, setLedger] = useState<FeeLedgerRow[]>([]);
+  const [settling, setSettling] = useState<string | null>(null);
+  const [refFor, setRefFor] = useState<string | null>(null);
+  const [reference, setReference] = useState('');
 
   const load = useCallback(async (st: string | null, d: number) => {
     setLoading(true);
@@ -76,6 +87,7 @@ export default function AdminErrandsPage() {
     setHealth(h.error ? null : ((h.data?.[0] as Health) ?? null));
     setRows(l.error ? [] : ((l.data as Row[]) ?? []));
     setError(h.error?.message ?? l.error?.message ?? null);
+    setLedger(await fetchFeeLedger());
     setLoading(false);
   }, []);
 
@@ -214,6 +226,113 @@ export default function AdminErrandsPage() {
               <strong className="text-white">{health.expired_unfilled}</strong> expired unclaimed
             </span>
           </div>
+        )}
+
+        {/* ── what Seva is owed ───────────────────────────────────────────────
+            The revenue for the only live category, which until now existed solely as a column in
+            `errands` that nothing read. A settlement covers EVERYTHING outstanding for that runner
+            at that moment — partial settlement invites "which errands did this cover?", which
+            nobody can answer later. Waiving is a recorded decision with a reason, not a missing
+            row: a silent unbilled balance surfacing months later is worse than free. */}
+        {ledger.length > 0 && (
+          <section className="mb-8">
+            <h2 className="text-sm font-bold text-white uppercase tracking-wide mb-1 flex items-center gap-2">
+              <Receipt className="w-4 h-4 text-[#FF9933]" /> Fees owed by runners
+            </h2>
+            <p className="text-xs text-gray-500 mb-4">
+              Charged on the errand fee only, on settlement only. Seva is never in the payment path,
+              so this is collected by sending a request to the runner&apos;s UPI address and
+              recording what comes back.
+            </p>
+            <div className="space-y-2">
+              {ledger.map((r) => {
+                const owed = Number(r.outstanding);
+                return (
+                  <div key={r.runner_id} className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-white">{r.business_name ?? 'A runner'}</p>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          {owed > 0
+                            ? `${r.errand_count} errand${r.errand_count === 1 ? '' : 's'} outstanding`
+                            : 'nothing outstanding'}
+                          {' · '}{rupees(r.lifetime_settled)} collected of {rupees(r.lifetime_charged)} charged
+                          {r.upi_vpa && <> · <span className="font-mono">{r.upi_vpa}</span></>}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3 flex-shrink-0">
+                        <span className={`text-lg font-black tabular-nums ${owed > 0 ? 'text-white' : 'text-gray-600'}`}>
+                          {rupees(owed)}
+                        </span>
+                        {owed > 0 && refFor !== r.runner_id && (
+                          <button
+                            onClick={() => { setReference(''); setRefFor(r.runner_id); }}
+                            className="rounded-xl px-4 py-2 text-xs font-semibold border border-[#2a2a2a] text-white hover:border-[#FF9933]/50 transition-colors"
+                          >
+                            Record payment
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {refFor === r.runner_id && (
+                      <div className="mt-4 rounded-xl border border-[#2a2a2a] bg-[#111111] p-4 space-y-3">
+                        <label htmlFor={`ref-${r.runner_id}`} className="block text-sm font-medium text-white">
+                          UPI reference — or, if you are waiving it, why
+                        </label>
+                        <input
+                          id={`ref-${r.runner_id}`} value={reference} autoFocus maxLength={140}
+                          onChange={(e) => setReference(e.target.value)}
+                          placeholder="e.g. UPI 4471203388, or: first month waived"
+                          className="w-full rounded-xl border border-[#2a2a2a] bg-[#0d0d0d] px-4 py-2.5 text-white text-sm placeholder-gray-600 focus:outline-none focus:border-[#FF9933]"
+                        />
+                        <p className="text-xs text-gray-500">
+                          This marks all {rupees(owed)} across {r.errand_count} errand
+                          {r.errand_count === 1 ? '' : 's'} as settled, and tells the runner.
+                        </p>
+                        <div className="flex flex-wrap gap-3">
+                          <button
+                            onClick={async () => {
+                              setSettling(r.runner_id); setError(null);
+                              const { error: err } = await settleRunnerFees(r.runner_id, 'collected', reference.trim() || undefined);
+                              setSettling(null);
+                              if (err) { setError(err); return; }
+                              setRefFor(null); await load(status, days);
+                            }}
+                            disabled={settling === r.runner_id}
+                            className="inline-flex items-center gap-2 saffron-btn rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-60"
+                          >
+                            {settling === r.runner_id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                            They paid it
+                          </button>
+                          <button
+                            onClick={async () => {
+                              if (!reference.trim()) { setError('A waiver needs a reason — it is a hole in the ledger otherwise.'); return; }
+                              setSettling(r.runner_id); setError(null);
+                              const { error: err } = await settleRunnerFees(r.runner_id, 'waived', reference.trim());
+                              setSettling(null);
+                              if (err) { setError(err); return; }
+                              setRefFor(null); await load(status, days);
+                            }}
+                            disabled={settling === r.runner_id}
+                            className="rounded-xl px-4 py-2 text-xs font-semibold border border-[#2a2a2a] text-gray-300 hover:text-white transition-colors disabled:opacity-60"
+                          >
+                            Waive it
+                          </button>
+                          <button
+                            onClick={() => { setRefFor(null); setError(null); }}
+                            className="text-xs font-medium text-gray-500 hover:text-white transition-colors"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         )}
 
         {/* ── the errands themselves ──────────────────────────────────────────── */}

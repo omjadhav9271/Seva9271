@@ -32,8 +32,13 @@ import { useAuth } from '@/lib/auth-context';
    anon SELECT grant on the dimension labels (20260901120000) pointless: the data is public and the
    door is shut. It carries no PII and no per-user state; it reads two tables that are anon-readable
    on purpose, and the reputation WEIGHTS are withheld from every client role, signed in or not. */
+/* /legal/* is public for a stronger version of /trust's reason: a person deciding whether to sign
+   up, an app-store reviewer and a payment partner all have to read the terms and the privacy
+   notice WITHOUT an account. A terms page behind a login is a terms page nobody agreed to.
+   ⚠️ This list is mirrored, deliberately not imported, in scripts/ui-check-auth-gate.mjs — a new
+   public page is not public until it is on BOTH, and that is how /trust once shipped unreachable. */
 const PUBLIC_ROUTES = ['/auth/signin', '/auth/signup', '/auth/forgot-password', '/auth/reset-password',
-                       '/trust'];
+                       '/trust', '/legal'];
 
 const isPublic = (pathname: string) =>
   PUBLIC_ROUTES.some((route) => pathname === route || pathname.startsWith(route + '/'));

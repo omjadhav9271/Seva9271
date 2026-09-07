@@ -46,11 +46,16 @@ export default function SignUpPage() {
     }
   };
 
+  /* 🔴 THESE WERE PROMISES THE LIVE PRODUCT DOES NOT KEEP. "Payment held in escrow until you
+     confirm" and "Real-time tracking & updates" are both false for Saathi — the only live service —
+     which is a lead-model category where the customer pays the runner directly and nothing is
+     tracked. Setting an expectation at the exact moment of trust formation and contradicting it at
+     settlement is the most expensive place to be wrong. */
   const benefits = [
-    'Book ID-verified independent professionals',
-    'Payment held in escrow until you confirm',
-    'Real-time tracking & updates',
-    'Raise a dispute on any booking',
+    'Send someone nearby to collect, queue, pay or drop',
+    'Every runner is ID-verified before they can take a job',
+    'You pay them directly by UPI — Seva never holds your money',
+    'Something wrong? Open a case and a person reads it',
   ];
 
   // relative + overflow-hidden — see the note in signin: clips the decorative
@@ -72,7 +77,7 @@ export default function SignUpPage() {
             <span className="text-3xl">🙏</span>
           </div>
           <h1 className="text-2xl font-black text-white mt-4">Create your account</h1>
-          <p className="text-gray-400 text-sm mt-1">Join India's #1 service marketplace</p>
+          <p className="text-gray-400 text-sm mt-1">Errands run by people whose reputation is their own</p>
         </div>
 
         <div className="bg-[#161616] border border-[#2a2a2a] rounded-2xl p-8">

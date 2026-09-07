@@ -4,28 +4,35 @@ import {
   MessageCircle, Bell, Award, TrendingUp, ArrowRight
 } from 'lucide-react';
 
+/* 🔴 THIS PAGE DESCRIBED A PRODUCT THAT IS NOT LIVE. It walked through browsing 25 categories,
+   scheduling a booking, paying into escrow, recurring weekly plans and delivery gigs — none of
+   which a customer can do today. Saathi is the only live service (`service_categories.is_live`)
+   and it is a LEAD-model category: no escrow, no schedule, no recurring plan. The one public
+   explainer contradicting the one live product is worse than having no explainer, so it now
+   describes Saathi, and says plainly that the escrow flow arrives with the next service. */
 const customerSteps = [
-  { icon: Search, title: 'Search Your Service', desc: 'Browse 25 service categories or use smart search to find exactly what you need in your city.', color: '#FF9933' },
-  { icon: Star, title: 'Choose a Provider', desc: 'Compare ratings, reviews, experience, and pricing. Reviews come only from customers who paid for a booking.', color: '#138808' },
-  { icon: CheckCircle, title: 'Book & Confirm', desc: 'Select your preferred date, time, and service duration. Choose one-time, weekly, or monthly plans.', color: '#054187' },
-  { icon: Wallet, title: 'Secure Payment', desc: 'Pay via UPI (GPay, PhonePe), card or netbanking. Your money is held in escrow until you confirm the work.', color: '#FF9933' },
+  { icon: Search, title: 'Say what you need', desc: 'Collect a parcel, queue at an office, pay a bill, drop something across town. Add when you need it by and roughly what it will cost.', color: '#FF9933' },
+  { icon: Bell, title: 'Runners nearby hear about it', desc: 'We tell verified runners closest to you first, then widen until someone takes it. You are told how many were told.', color: '#138808' },
+  { icon: MessageCircle, title: 'One of them takes it', desc: 'Only then do they get your address, and the two of you get each other\u2019s numbers so they can call if something changes.', color: '#054187' },
+  { icon: Wallet, title: 'You pay them directly', desc: 'By UPI, straight to the runner \u2014 what they spent for you, plus their fee. Seva never holds this money, so there is no escrow on an errand.', color: '#FF9933' },
 ];
 
 const providerSteps = [
-  { icon: Award, title: 'Apply & Verify', desc: 'Submit a short application with a photo ID. Our team reviews it, usually within 24–48 hours.', color: '#FF9933' },
-  { icon: Bell, title: 'Receive Bookings', desc: 'Get instant notifications when customers book your service. Accept or decline as per availability.', color: '#138808' },
-  { icon: Clock, title: 'Deliver Service', desc: 'Arrive on time, deliver quality service, and mark the job as complete through the app.', color: '#054187' },
-  { icon: TrendingUp, title: 'Earn & Grow', desc: 'Get paid instantly after service completion. Build reviews and earn more over time.', color: '#FF9933' },
+  { icon: Award, title: 'Apply and verify', desc: 'A short application, a government photo ID and a live selfie. A person reviews it, usually within 24\u201348 hours. You also add the UPI ID your customers will pay you at.', color: '#FF9933' },
+  { icon: Bell, title: 'Errands find you', desc: 'When someone nearby posts one, you are told. You see the fee, the distance and the area \u2014 never their address until you take it.', color: '#138808' },
+  { icon: Clock, title: 'Do it, and show it', desc: 'Take it, call them if anything changes, then mark it done with a photo \u2014 the bill if you bought something, otherwise whatever shows it was done.', color: '#054187' },
+  { icon: TrendingUp, title: 'Get paid, and climb', desc: 'They pay you directly. Seva charges a small fee on your errand fee only, never on what you spent for them, and collects it separately. Finished errands raise your tier and the amount you can be trusted with.', color: '#FF9933' },
 ];
 
 const faqs = [
-  { q: 'How are providers verified?', a: 'Every provider submits a government photo ID, which our team checks before approving them — so the person on the profile is who they say they are. We do not currently run police background checks, and we never claim a provider has one unless they do.' },
-  { q: 'Are providers employed by Seva?', a: 'No. Providers on Seva are independent professionals. They set their own prices and choose which bookings to accept. Seva verifies their identity, holds your payment in escrow, and resolves disputes — but does not employ or supervise them.' },
-  { q: 'What payment methods are accepted?', a: 'UPI (GPay, PhonePe, Paytm), debit/credit cards, and netbanking — all paid online, so the money lands in escrow. At checkout you will also see Cash and a Seva Wallet balance marked “Coming soon”: neither can be selected yet. Cash cannot be held in escrow, so we could not protect or refund it, and a prepaid customer balance is not built yet.' },
-  { q: 'What is the Seva Wallet?', a: 'Two different things share that name. Today it is the payout ledger: providers receive their earnings there once you confirm a job is done, and any refund from a resolved dispute lands there too. A prepaid balance that you top up and spend is a separate, future feature — it appears at checkout marked “Coming soon” and cannot be selected. Neither is a savings or investment product, and neither pays interest.' },
-  { q: 'What if I am unhappy with the service?', a: 'Your payment stays in escrow until you confirm the work is done. If something goes wrong, raise a dispute on the booking — our team reviews the full history (chat, timings, photos, payments) and decides the outcome, which can include a full or partial refund.' },
-  { q: 'Can I book recurring services?', a: 'Absolutely! Choose from one-time, weekly, monthly, or yearly plans. Great for tiffin service, house cleaning, or caretaker needs.' },
-  { q: 'How do delivery gigs work?', a: 'Service providers who need delivery support can post gig listings. Delivery partners nearby can accept and earn by completing the delivery.' },
+  { q: 'What can I actually book right now?', a: 'One thing: Saathi, our errand service \u2014 someone nearby who will collect, queue, pay, drop or fetch for you. Everything else you may have heard about is not open yet. We open one trade at a time, and only when it works end to end.' },
+  { q: 'How are runners verified?', a: 'Every runner submits a government photo ID and a live selfie taken through their camera as they apply \u2014 an uploaded photo is not accepted. A person on our team checks it before approving them. We do not run police background checks, and we never claim a runner has one.' },
+  { q: 'Are runners employed by Seva?', a: 'No. They are independent people who choose which errands to take and can counter your fee before taking one. Seva verifies who they are, decides disputes, and keeps the reputation record \u2014 it does not employ or supervise them.' },
+  { q: 'How does the money work on an errand?', a: 'You pay the runner directly by UPI: what they spent for you, plus the fee you agreed. Seva never holds it and never routes it, so there is no escrow on an errand and nothing for us to refund. We charge the runner a small fee on their errand fee only \u2014 never on your shopping \u2014 after the errand is done.' },
+  { q: 'Then what protects me?', a: 'Three things. Runners are ID-verified before they can take anything. How much of your money a runner can be asked to handle is capped by a tier they have to earn \u2014 a new runner cannot be sent to spend \u20b95,000. And if it goes wrong you can open a case: a person reads it and decides what happened, which follows that account permanently. What we cannot do is reverse a payment we were never part of.' },
+  { q: 'Can I keep my money out of a stranger\u2019s hands entirely?', a: 'Yes \u2014 tick \u201cI\u2019ll pay the shop myself\u201d when you post. You pay the merchant directly while the runner is at the counter, they never hold your money, and because there is nothing to trust them with, any verified runner can take the job.' },
+  { q: 'What if the shop is shut, or the price is different?', a: 'They call you. Once a runner takes your errand you each get the other\u2019s number, for that errand only, and it stops being shared once it is settled. There is no chat thread \u2014 an errand moves too fast for one.' },
+  { q: 'What about escrow, cards, wallets and recurring bookings?', a: 'Those belong to the booking flow, which arrives with the next service we open. On a booking your money will sit in escrow until you confirm the work. None of it applies to an errand, and none of it is live today.' },
 ];
 
 export default function HowItWorksPage() {
@@ -38,14 +45,15 @@ export default function HowItWorksPage() {
             How <span className="text-[#138808]">Seva</span> Works
           </h1>
           <p className="text-gray-400 text-lg mb-8">
-            A simple, transparent process for both customers and service providers.
+            Seva is open for one service today \u2014 Saathi, our errand runners. Here is exactly how
+            it works, including where your money goes.
           </p>
           <div className="flex flex-wrap gap-4 justify-center">
-            <Link href="/services" className="saffron-btn rounded-xl px-6 py-3 font-semibold text-sm">
-              Book a Service
+            <Link href="/services/saathi" className="saffron-btn rounded-xl px-6 py-3 font-semibold text-sm">
+              Post an errand
             </Link>
             <Link href="/become-provider" className="border border-[#138808]/50 text-[#138808] hover:bg-[#138808]/10 rounded-xl px-6 py-3 font-semibold text-sm transition-all">
-              Become a Provider
+              Run errands
             </Link>
           </div>
         </div>
@@ -109,11 +117,11 @@ export default function HowItWorksPage() {
         <div className="grid md:grid-cols-3 gap-6">
           {[
             { icon: Shield, title: 'ID Verified', desc: 'Every provider\'s government photo ID is checked by our team before approval.', color: '#FF9933' },
-            { icon: Star, title: 'Genuine Reviews', desc: 'Only customers who actually booked can leave reviews. No fake ratings.', color: '#138808' },
+            { icon: Star, title: 'Reviews you cannot buy', desc: 'Only someone you actually dealt with can rate you, after the money is confirmed \u2014 and neither side sees the other\u2019s until both have written.', color: '#138808' },
             { icon: MapPin, title: 'Location Matching', desc: 'See providers near you first, sorted by distance and availability.', color: '#054187' },
-            { icon: Wallet, title: 'Secure Payments', desc: 'Pay via UPI, wallet, or cash. Your money is protected until service is delivered.', color: '#FF9933' },
-            { icon: MessageCircle, title: 'Direct Chat', desc: 'Chat directly with your provider for service details and updates.', color: '#138808' },
-            { icon: Bell, title: 'Real-time Updates', desc: 'Get instant notifications on booking status, provider location, and more.', color: '#054187' },
+            { icon: Wallet, title: 'Money stays yours', desc: 'You pay your runner directly by UPI. Seva never holds it \u2014 and caps how much of it a runner can be asked to handle.', color: '#FF9933' },
+            { icon: MessageCircle, title: 'A number, not a chatbox', desc: 'You and your runner get each other\u2019s number when they take the errand, and only until it is settled.', color: '#138808' },
+            { icon: Bell, title: 'Told, not guessed at', desc: 'You see how many runners were told about your errand, and hear the moment one takes it.', color: '#054187' },
           ].map((f) => (
             <div key={f.title} className="bg-[#161616] border border-[#2a2a2a] rounded-2xl p-5 flex gap-4 seva-card-hover">
               <div className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: `${f.color}15` }}>

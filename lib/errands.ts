@@ -352,6 +352,52 @@ export async function errandReceiptSignedUrl(
 export const cancelErrand = (id: string, reason?: string) =>
   call('cancel_errand', { p_errand_id: id, p_reason: reason ?? null });
 
+/* ── what the runner owes Seva ──────────────────────────────────────────────
+ *
+ * Saathi's money never touches Seva, so the platform fee cannot be deducted at source — the
+ * customer pays the runner directly and the fee is a debt afterwards. It had been accruing in
+ * `errands.platform_fee` since launch with nothing reading it: no balance, no invoice, no
+ * reminder, no way to record collection. See 20260920120000.
+ */
+export type FeeBalance = {
+  outstanding: number;
+  errand_count: number;
+  oldest_settled_at: string | null;
+  lifetime_charged: number;
+  lifetime_settled: number;
+  lifetime_waived: number;
+};
+
+export async function fetchMyFeeBalance(): Promise<FeeBalance | null> {
+  const { data, error } = await supabase.rpc('my_fee_balance');
+  if (error) { console.error('my_fee_balance failed:', error.message); return null; }
+  return (data?.[0] as FeeBalance) ?? null;
+}
+
+export type FeeLedgerRow = {
+  runner_id: string;
+  business_name: string | null;
+  upi_vpa: string | null;
+  outstanding: number;
+  errand_count: number;
+  oldest_settled_at: string | null;
+  lifetime_charged: number;
+  lifetime_settled: number;
+};
+
+export async function fetchFeeLedger(): Promise<FeeLedgerRow[]> {
+  const { data, error } = await supabase.rpc('admin_fee_ledger');
+  if (error) { console.error('admin_fee_ledger failed:', error.message); return []; }
+  return (data as FeeLedgerRow[]) ?? [];
+}
+
+/** Admin only. Covers everything outstanding for that runner — the amount is computed server-side. */
+export const settleRunnerFees = (
+  runnerId: string, kind: 'collected' | 'waived', reference?: string,
+) => call('settle_runner_fees', {
+  p_runner_id: runnerId, p_kind: kind, p_reference: reference ?? null,
+});
+
 /* Disputes. Until 20260913120000 an errand could not be disputed at all — `disputes.booking_id`
  * was NOT NULL and Saathi creates no booking — so the category with the most cash exposure and no
  * escrow was the one with no recourse.

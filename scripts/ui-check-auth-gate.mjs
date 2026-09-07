@@ -49,7 +49,11 @@ const SERVICE_KEY = envVar('SUPABASE_SERVICE_ROLE_KEY');
 // The public list, mirrored from components/auth-gate.tsx. Deliberately duplicated rather than
 // imported: this check exists to catch the gate changing, and a check that reads its expectation
 // out of the thing under test cannot fail.
-const PUBLIC = ['/auth/signin', '/auth/signup', '/auth/forgot-password', '/auth/reset-password', '/trust'];
+// Mirrored from components/auth-gate.tsx, deliberately not imported, so both must change together.
+// /legal/* joined the list on 2026-09-07: terms, privacy and safety have to be readable without an
+// account or nobody has agreed to them.
+const PUBLIC = ['/auth/signin', '/auth/signup', '/auth/forgot-password', '/auth/reset-password', '/trust',
+                '/legal/terms', '/legal/privacy', '/legal/safety'];
 const GATED = ['/', '/providers', '/services', '/how-it-works', '/become-provider',
   '/bookings', '/wallet', '/profile', '/notifications', '/admin'];
 

@@ -26,9 +26,9 @@ import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import {
   fetchOpenErrands, fetchMyRunnerId, fetchRunnerTier, fetchMyDimensions,
-  fetchMyPayoutDetails, acceptErrand, counterErrandFee,
+  fetchMyPayoutDetails, fetchMyFeeBalance, acceptErrand, counterErrandFee,
   errandDistance, rupees, tierStyle, untilDeadline,
-  type OpenErrand, type RunnerTier, type DimensionScore, type PayoutDetails,
+  type OpenErrand, type RunnerTier, type DimensionScore, type PayoutDetails, type FeeBalance,
 } from '@/lib/errands';
 import { PayoutDetailsCard } from '@/components/payout-details';
 
@@ -52,6 +52,10 @@ export default function RunnerFeedPage() {
      setting that can wait — it is a precondition of the only button on the page. Loaded with the
      feed so the card can be shown before they hit the server rule rather than after. */
   const [payout, setPayout] = useState<PayoutDetails | null>(null);
+  /* What this runner owes Seva. Accrued at settlement and collected out of band, because Seva is
+     never in the payment path and cannot deduct at source — so the only honest thing is to say the
+     number out loud rather than let it build somewhere they never see. */
+  const [fees, setFees] = useState<FeeBalance | null>(null);
 
   const load = useCallback(async (rid: string | null, km: number) => {
     const [rows, t, d, pay] = await Promise.all([
@@ -60,6 +64,7 @@ export default function RunnerFeedPage() {
       rid ? fetchMyDimensions() : Promise.resolve([]),
       fetchMyPayoutDetails(),
     ]);
+    fetchMyFeeBalance().then(setFees);
     setFeed(rows);
     setTier(t);
     setDims(d);
@@ -278,6 +283,28 @@ export default function RunnerFeedPage() {
         {/* Before the feed, because it gates the feed. A runner with no UPI ID can read every
             errand here and take none of them, and finding that out from a server error on the one
             button you came to press is the worst possible way to learn it. */}
+        {/* Owed to Seva. Shown only when there is something to show, and it does NOT block taking
+            work: a runner who owes ₹18 should not be locked out of earning the money to pay it.
+            The point is that they are told, early and in their own words. */}
+        {fees && Number(fees.outstanding) > 0 && (
+          <div className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0">
+                <p className="font-semibold text-white">
+                  You owe Seva {rupees(fees.outstanding)}
+                </p>
+                <p className="text-sm text-gray-400 mt-1">
+                  Our share of {fees.errand_count} settled errand{fees.errand_count === 1 ? '' : 's'} —
+                  charged on your fee only, never on what you spent for the customer. We&apos;ll send
+                  you a request to pay it; nothing is deducted from you automatically, because your
+                  customers pay you directly and we are never in the middle.
+                </p>
+              </div>
+              <p className="text-2xl font-black text-white whitespace-nowrap">{rupees(fees.outstanding)}</p>
+            </div>
+          </div>
+        )}
+
         {payout && (
           <PayoutDetailsCard
             details={payout}
