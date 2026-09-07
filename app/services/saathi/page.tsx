@@ -25,8 +25,8 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import {
   fetchMyErrands, fetchMyRunnerId, postErrand, ERRAND_STATUS, rupees,
-  fetchMyPayoutDetails, saveMyPayoutDetails, URGENCY_CHOICES,
-  type ErrandRow,
+  fetchMyPayoutDetails, saveMyPayoutDetails, URGENCY_CHOICES, suggestErrandFee,
+  type ErrandRow, type FeeSuggestion,
 } from '@/lib/errands';
 import ErrandLocation, { type ErrandFix } from '@/components/errand-location';
 import { supabase } from '@/lib/supabase';
@@ -86,6 +86,8 @@ export default function SaathiPage() {
    * how many errands can actually be served. See 20260916120000. */
   const [urgency, setUrgency] = useState('none');
   const [prepaid, setPrepaid] = useState(false);
+  /* What this errand is probably worth, recomputed as the inputs that decide it change. */
+  const [feeHint, setFeeHint] = useState<FeeSuggestion | null>(null);
 
   const load = useCallback(async () => {
     const [rows, rid, pay] = await Promise.all([
@@ -102,6 +104,22 @@ export default function SaathiPage() {
     if (!user) { router.replace('/auth/signin?next=/services/saathi'); return; }
     load();
   }, [authLoading, user, router, load]);
+
+  /* Urgency, custody and area are the only things we can honestly price on — there is no
+     destination on a Saathi errand, so there is no trip distance. Debounced because the pincode
+     arrives a keystroke at a time. */
+  useEffect(() => {
+    if (!showForm) return;
+    const t = setTimeout(() => {
+      suggestErrandFee({
+        pincode: pincode.trim() || null,
+        neededBy: URGENCY_CHOICES.find((u) => u.key === urgency)?.at() ?? null,
+        goods: Number(goods || 0),
+        prepaid,
+      }).then(setFeeHint);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [showForm, pincode, urgency, goods, prepaid]);
 
   /* Live, like the bell and the chat: a runner accepting is the whole point of this page, and
      finding out by refreshing is finding out late. Scoped to this user's own rows — RLS would
@@ -254,7 +272,43 @@ export default function SaathiPage() {
                     className="flex-1 min-w-0 bg-transparent text-white text-sm focus:outline-none"
                   />
                 </div>
-                <p className="text-xs text-gray-500 mt-1.5">A runner can counter this before taking it.</p>
+                {/* Advisory, never enforced: someone who wants to offer ₹20 may, and is told what
+                    usually happens at ₹20. The `basis` word is load-bearing — see the lib note. */}
+                {feeHint ? (
+                  <div className="mt-1.5 space-y-1">
+                    <p className="text-xs text-gray-400">
+                      {feeHint.basis === 'observed' ? (
+                        <>
+                          Errands like this near you get taken at{' '}
+                          <strong className="text-gray-200">
+                            {rupees(feeHint.suggested_min)}–{rupees(feeHint.suggested_max)}
+                          </strong>{' '}
+                          <span className="text-gray-500">
+                            (from {feeHint.sample_n} real errands, not a guess)
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          A reasonable starting point is{' '}
+                          <strong className="text-gray-200">
+                            {rupees(feeHint.suggested_min)}–{rupees(feeHint.suggested_max)}
+                          </strong>{' '}
+                          <span className="text-gray-500">
+                            — a guide, not yet based on what actually gets taken around here
+                          </span>
+                        </>
+                      )}
+                    </p>
+                    {Number(fee) > 0 && Number(fee) < Number(feeHint.suggested_min) && (
+                      <p className="text-xs text-[#FF9933]">
+                        {rupees(Number(fee))} is under that. Runners will still see it — under-priced
+                        errands usually just sit until they expire.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-500 mt-1.5">A runner can counter this before taking it.</p>
+                )}
               </div>
 
               <div>

@@ -252,6 +252,40 @@ export async function postErrand(input: PostErrandInput) {
   });
 }
 
+/* What this errand is probably worth.
+ *
+ * A bare number with a ₹60 default taught first-time customers nothing, and the data has a ₹5 fee
+ * against ₹200 of shopping — an errand no runner will ever take. When nothing happens the
+ * conclusion drawn is "there are no runners here", not "my price was wrong", and that
+ * misattribution costs a customer permanently.
+ *
+ * 🔴 `basis` MATTERS AND MUST REACH THE COPY. 'observed' means the range came from fees runners
+ * near them actually took; 'guide' means it is a starting point we made up because there is not
+ * enough local history yet. Presenting the second as the first is how a marketplace teaches people
+ * to distrust its numbers. See 20260923120000.
+ */
+export type FeeSuggestion = {
+  suggested_min: number;
+  suggested_max: number;
+  basis: 'observed' | 'guide';
+  sample_n: number;
+  typical_accepted: number | null;
+  unfilled_below: number | null;
+};
+
+export async function suggestErrandFee(args: {
+  pincode?: string | null; neededBy?: string | null; goods?: number; prepaid?: boolean;
+}): Promise<FeeSuggestion | null> {
+  const { data, error } = await supabase.rpc('suggest_errand_fee', {
+    p_pincode: args.pincode ?? null,
+    p_needed_by: args.neededBy ?? null,
+    p_goods: args.goods ?? 0,
+    p_prepaid: args.prepaid ?? false,
+  });
+  if (error) { console.error('suggest_errand_fee failed:', error.message); return null; }
+  return (data?.[0] as FeeSuggestion) ?? null;
+}
+
 /* The deadline choices, as offers rather than a datetime picker.
  *
  * A picker asks someone to think in wall-clock time about a job they think about in "now-ish" —
@@ -563,6 +597,22 @@ export type ErrandReview = {
  * four, and the review you are shown in return is scored on the other four. Reading them in one
  * request and indexing by code beats two round trips and a second loading state.
  */
+/* The dimensions THIS errand can honestly be rated on.
+ *
+ * The generic fetch below returns all four for a direction, which is right for the legend on
+ * /trust and wrong for a form: "Honesty with money — did they charge you what the bill said?" is
+ * unanswerable on an errand where the runner handled none of the customer's money, and it used to
+ * be required anyway, feeding a guess into the heaviest-weighted dimension of their score.
+ *
+ * The server decides, and the same predicate gates submit_errand_review — so the form cannot ask
+ * for something the writer will reject, or omit something it demands. See 20260921120000.
+ */
+export async function fetchErrandReviewForm(errandId: string): Promise<ReviewDimension[]> {
+  const { data, error } = await supabase.rpc('errand_review_form', { p_errand_id: errandId });
+  if (error) { console.error('errand_review_form failed:', error.message); return []; }
+  return (data as ReviewDimension[]) ?? [];
+}
+
 export async function fetchReviewDimensions(
   direction?: ReviewDimension['direction'],
 ): Promise<ReviewDimension[]> {

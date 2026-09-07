@@ -18,7 +18,7 @@
 import { useState, useEffect } from 'react';
 import { Star, Loader2, CheckCircle2 } from 'lucide-react';
 import {
-  fetchReviewDimensions, submitErrandReview,
+  fetchErrandReviewForm, submitErrandReview,
   type ReviewDimension,
 } from '@/lib/errands';
 
@@ -35,7 +35,9 @@ export function ErrandReview({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => { fetchReviewDimensions(direction).then(setDims); }, [direction]);
+  /* Per ERRAND, not per direction: which questions apply depends on whether this runner actually
+     handled the customer's money. The server owns that call — see fetchErrandReviewForm. */
+  useEffect(() => { fetchErrandReviewForm(errandId).then(setDims); }, [errandId]);
 
   const complete = dims.length > 0 && dims.every((d) => scores[d.code] > 0);
 
