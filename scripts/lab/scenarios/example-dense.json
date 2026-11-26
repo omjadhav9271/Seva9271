@@ -1,0 +1,123 @@
+{
+  "name": "Example \u2014 dense supply around Kurla (wave 1 fills up)",
+  "runners": [
+    {
+      "id": "NEAR",
+      "at": "19.0680,72.8800",
+      "rating": 4.1,
+      "tier": 2,
+      "online": true,
+      "note": "0.3 km, good but not top rated"
+    },
+    {
+      "id": "F1",
+      "at": "19.1006,72.8794",
+      "rating": 4.9,
+      "tier": 2,
+      "online": true,
+      "note": "~3.8 km ring, top rated"
+    },
+    {
+      "id": "F2",
+      "at": "19.0959,72.8979",
+      "rating": 4.9,
+      "tier": 2,
+      "online": true,
+      "note": "~3.8 km ring, top rated"
+    },
+    {
+      "id": "F3",
+      "at": "19.0831,72.9115",
+      "rating": 4.9,
+      "tier": 2,
+      "online": true,
+      "note": "~3.8 km ring, top rated"
+    },
+    {
+      "id": "F4",
+      "at": "19.0656,72.9164",
+      "rating": 4.9,
+      "tier": 2,
+      "online": true,
+      "note": "~3.8 km ring, top rated"
+    },
+    {
+      "id": "F5",
+      "at": "19.0481,72.9115",
+      "rating": 4.9,
+      "tier": 2,
+      "online": true,
+      "note": "~3.8 km ring, top rated"
+    },
+    {
+      "id": "F6",
+      "at": "19.0353,72.8979",
+      "rating": 4.9,
+      "tier": 2,
+      "online": true,
+      "note": "~3.8 km ring, top rated"
+    },
+    {
+      "id": "F7",
+      "at": "19.0306,72.8794",
+      "rating": 4.7,
+      "tier": 2,
+      "online": true,
+      "note": "~3.8 km ring, top rated"
+    },
+    {
+      "id": "F8",
+      "at": "19.0353,72.8609",
+      "rating": 4.7,
+      "tier": 2,
+      "online": true,
+      "note": "~3.8 km ring, top rated"
+    },
+    {
+      "id": "F9",
+      "at": "19.0481,72.8473",
+      "rating": 4.7,
+      "tier": 2,
+      "online": true,
+      "note": "~3.8 km ring, top rated"
+    },
+    {
+      "id": "F10",
+      "at": "19.0656,72.8424",
+      "rating": 4.7,
+      "tier": 2,
+      "online": true,
+      "note": "~3.8 km ring, top rated"
+    },
+    {
+      "id": "F11",
+      "at": "19.0831,72.8473",
+      "rating": 4.7,
+      "tier": 2,
+      "online": true,
+      "note": "~3.8 km ring, top rated"
+    },
+    {
+      "id": "F12",
+      "at": "19.0959,72.8609",
+      "rating": 4.7,
+      "tier": 2,
+      "online": true,
+      "note": "~3.8 km ring, top rated"
+    }
+  ],
+  "errands": [
+    {
+      "id": "D1",
+      "title": "Pick up medicines near Kurla station",
+      "pickup": "19.0656,72.8794",
+      "fee": 120,
+      "goods": 0,
+      "expect": {
+        "wave1": [
+          "NEAR"
+        ]
+      }
+    }
+  ]
+}

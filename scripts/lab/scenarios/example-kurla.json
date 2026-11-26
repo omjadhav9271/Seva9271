@@ -1,0 +1,18 @@
+{
+  "name": "Example — Kurla, Mumbai (replace with your own Google Maps points)",
+  "runners": [
+    { "id": "R1", "at": "19.0700,72.8800", "rating": 4.6, "tier": 2, "online": true,  "note": "Kurla West, ~0.5 km from the station" },
+    { "id": "R2", "at": "19.0390,72.8619", "rating": 4.8, "tier": 2, "online": true,  "note": "Sion, ~3.4 km, better rated than R1" },
+    { "id": "R3", "at": "19.0670,72.8790", "rating": 0,   "tier": 1, "online": true,  "note": "brand-new runner, ~0.2 km" },
+    { "id": "R4", "at": "19.0660,72.8800", "rating": 4.9, "tier": 2, "online": false, "note": "best rated but OFFLINE" },
+    { "id": "R5", "at": "19.1197,72.8464", "rating": 4.7, "tier": 2, "online": true,  "note": "Andheri station, ~7 km" },
+    { "id": "R6", "at": "19.1860,72.9750", "rating": 4.5, "tier": 2, "online": true,  "note": "Thane station, ~16 km" },
+    { "id": "R7", "at": "18.7537,73.4056", "rating": 4.9, "tier": 2, "online": true,  "note": "Lonavala, ~65 km — out of range" }
+  ],
+  "errands": [
+    { "id": "E1", "title": "Collect a parcel at Kurla station", "pickup": "19.0656,72.8794", "fee": 120, "goods": 0,
+      "expect": { "first": "R1", "wave1": ["R1", "R2"], "reached": ["R3", "R5", "R6"], "never": ["R4", "R7"] } },
+    { "id": "E2", "title": "Powai to Kurla document drop", "pickup": "19.1176,72.9060", "drop": "19.0656,72.8794", "fee": 180, "goods": 0,
+      "expect": { "reached": ["R1", "R5"], "never": ["R4", "R7"] } }
+  ]
+}
