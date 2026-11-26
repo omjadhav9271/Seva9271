@@ -8,6 +8,10 @@ import { useAuth } from '@/lib/auth-context';
 import { supabase, type Notification } from '@/lib/supabase';
 
 // Colour + icon per notification type (info / success / warning / error).
+// One page at a time: a busy account has thousands of rows, and PostgREST caps a response at 1,000
+// anyway — so the old "load everything" both rendered a 50,000px page and under-counted unread.
+const PAGE = 30;
+
 const notifStyles: Record<Notification['type'], { icon: LucideIcon; color: string }> = {
   info: { icon: Info, color: '#3b82f6' },
   success: { icon: CheckCircle, color: '#22c55e' },
@@ -31,6 +35,21 @@ export default function NotificationsPage() {
   const router = useRouter();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const fetchPage = useCallback(async (from: number) => {
+    if (!user) return [] as Notification[];
+    const { data } = await supabase
+      .from('notifications')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, from + PAGE - 1);
+    return (data ?? []) as Notification[];
+  }, [user]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -40,23 +59,35 @@ export default function NotificationsPage() {
     }
     let active = true;
     (async () => {
-      const { data } = await supabase
-        .from('notifications')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false });
+      const [rows, unread] = await Promise.all([
+        fetchPage(0),
+        supabase.from('notifications').select('id', { count: 'exact', head: true })
+          .eq('user_id', user.id).eq('is_read', false),
+      ]);
       if (!active) return;
-      if (data) setNotifications(data as Notification[]);
+      setNotifications(rows);
+      setHasMore(rows.length === PAGE);
+      setUnreadCount(unread.count ?? rows.filter((n) => !n.is_read).length);
       setLoading(false);
     })();
     return () => { active = false; };
-  }, [user, authLoading]);
+  }, [user, authLoading, fetchPage]);
 
-  const unreadCount = notifications.filter((n) => !n.is_read).length;
+  const loadMore = useCallback(async () => {
+    setLoadingMore(true);
+    const rows = await fetchPage(notifications.length);
+    setNotifications((prev) => {
+      const seen = new Set(prev.map((n) => n.id));
+      return [...prev, ...rows.filter((n) => !seen.has(n.id))];
+    });
+    setHasMore(rows.length === PAGE);
+    setLoadingMore(false);
+  }, [fetchPage, notifications.length]);
 
   const markAllRead = useCallback(async () => {
     if (!user || unreadCount === 0) return;
     setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    setUnreadCount(0);
     await supabase
       .from('notifications')
       .update({ is_read: true })
@@ -67,6 +98,7 @@ export default function NotificationsPage() {
   const openNotification = (n: Notification) => {
     if (!n.is_read) {
       setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, is_read: true } : x)));
+      setUnreadCount((c) => Math.max(0, c - 1));
       supabase.from('notifications').update({ is_read: true }).eq('id', n.id);
     }
     if (n.link) router.push(n.link);
@@ -146,6 +178,18 @@ export default function NotificationsPage() {
                 </button>
               );
             })}
+          </div>
+        )}
+        {hasMore && (
+          <div className="mt-4 text-center">
+            <button
+              type="button"
+              onClick={loadMore}
+              disabled={loadingMore}
+              className="text-sm font-medium text-[#FF9933] hover:text-[#e8872e] disabled:opacity-50 transition-colors"
+            >
+              {loadingMore ? 'Loading…' : 'Show older notifications'}
+            </button>
           </div>
         )}
       </div>

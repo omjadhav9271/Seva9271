@@ -56,7 +56,7 @@ export default function AdminDisputesPage() {
     (async () => {
       const { data, error } = await supabase
         .from('disputes')
-        .select('*, errands(id, title, status, errand_fee, customer_id, service_providers(business_name)), bookings(id, customer_id, status, payment_status, price_charged, price_agreed, total_amount, service_categories(name), service_providers(business_name, service_categories(name)))')
+        .select('*, errands(id, title, status, errand_fee, customer_id, service_providers!runner_id(business_name)), bookings(id, customer_id, status, payment_status, price_charged, price_agreed, total_amount, service_categories(name), service_providers(business_name, service_categories(name)))')
         .order('created_at', { ascending: false });
       if (!active) return;
       if (error) console.error('Failed to load disputes:', error.message);

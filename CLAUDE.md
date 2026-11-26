@@ -5,6 +5,18 @@ A local-services marketplace where **individual** providers carry **portable, ma
 
 **Pan-India by design, Bengaluru first.** Bengaluru is the beachhead — prove liquidity and unit economics in one city, raise on that, then expand. Two consequences for the code: never hardcode a city or state as a default (a nullable column stays null; don't stamp the launch city on out-of-state data), and never narrow copy or seed data to Bengaluru alone. The claim is "live in Bengaluru today", not "Bengaluru only" — the multi-city provider seed is deliberate, since ranking across cities is what shows the platform scales.
 
+## Product principles (decided 24 Nov 2026 — apply to every change)
+1. **Efficient** — fewest steps for the user, fewest queries for the server, no wasted work.
+2. **Simple** — fewest moving parts that do the job. Buy commodity pieces (OTP, WhatsApp, maps); build only the core.
+3. **Robust** — every state has a timeout and an owner; nothing gets stuck; an admin can always see and fix any record by hand.
+4. **One service end to end before the next.** Today that service is **Saathi (errand runner)**; other categories stay hidden.
+5. **Real-world first** — it must work on a cheap Android phone on patchy 4G, for someone who uses WhatsApp, not email.
+6. **Trust is visible** — at every step the user knows who, how much, and what happens next.
+7. **Plain language** — copy speaks the user's words, never the system's.
+8. **Measure it** — every flow records the events needed for the launch metrics.
+
+Open work items live in `/docs/Seva-Backlog.md`; check it at the start of every session.
+
 ## Stack (do not change without asking)
 Next.js 13 App Router + TypeScript · Tailwind + shadcn/ui · Supabase (Postgres + Auth + Realtime + Storage + RLS). Payments: **Razorpay Route**. Geo: **PostGIS**. Hosting: Vercel + Supabase cloud.
 
