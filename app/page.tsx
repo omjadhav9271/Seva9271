@@ -22,6 +22,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { SAATHI_ONLY } from '@/lib/surface';
 import SaathiHome from '@/components/saathi-home';
+import Landing from '@/components/landing';
 import { fetchCityAnchors, formatDistance, type CityAnchor } from '@/lib/matching';
 import { statusConfig } from '@/lib/bookings';
 import {
@@ -128,6 +129,10 @@ function BookingRow({ b }: { b: HomeBooking }) {
 /* While Saathi is the only live service the home page is the errand home (components/saathi-home).
    The marketplace home below is kept intact for when more services open. */
 export default function Home() {
+  const { user, loading } = useAuth();
+  // `/` is public (auth-gate.tsx): signed out it is the front door, signed in it is home.
+  if (loading) return <div className="min-h-screen bg-[#0d0d0d]" />;
+  if (!user) return <Landing />;
   return SAATHI_ONLY ? <SaathiHome /> : <MarketplaceHome />;
 }
 

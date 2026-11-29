@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import JoinLink from '@/components/join-link';
 import {
   Search, Star, CheckCircle, Shield, Clock, Wallet, MapPin,
   MessageCircle, Bell, Award, TrendingUp, ArrowRight
@@ -49,12 +49,12 @@ export default function HowItWorksPage() {
             it works, including where your money goes.
           </p>
           <div className="flex flex-wrap gap-4 justify-center">
-            <Link href="/services/saathi" className="saffron-btn rounded-xl px-6 py-3 font-semibold text-sm">
+            <JoinLink href="/services/saathi" className="saffron-btn rounded-xl px-6 py-3 font-semibold text-sm">
               Post an errand
-            </Link>
-            <Link href="/become-provider" className="border border-[#138808]/50 text-[#138808] hover:bg-[#138808]/10 rounded-xl px-6 py-3 font-semibold text-sm transition-all">
+            </JoinLink>
+            <JoinLink href="/become-provider" className="border border-[#138808]/50 text-[#138808] hover:bg-[#138808]/10 rounded-xl px-6 py-3 font-semibold text-sm transition-all">
               Run errands
-            </Link>
+            </JoinLink>
           </div>
         </div>
       </section>
@@ -164,12 +164,12 @@ export default function HowItWorksPage() {
         <h2 className="text-3xl font-black text-white mb-4">Need something done?</h2>
         <p className="text-gray-400 mb-8">Post it in a minute. An ID-verified runner near you picks it up, and you pay them directly by UPI.</p>
         <div className="flex flex-wrap gap-4 justify-center">
-          <Link href="/services/saathi?new=1" className="saffron-btn rounded-xl px-8 py-4 font-semibold">
+          <JoinLink href="/services/saathi?new=1" className="saffron-btn rounded-xl px-8 py-4 font-semibold">
             Post an errand
-          </Link>
-          <Link href="/become-provider" className="border border-[#FF9933]/40 text-[#FF9933] hover:bg-[#FF9933]/10 rounded-xl px-8 py-4 font-semibold transition-all">
+          </JoinLink>
+          <JoinLink href="/become-provider" className="border border-[#FF9933]/40 text-[#FF9933] hover:bg-[#FF9933]/10 rounded-xl px-8 py-4 font-semibold transition-all">
             Become a runner
-          </Link>
+          </JoinLink>
         </div>
       </section>
     </div>

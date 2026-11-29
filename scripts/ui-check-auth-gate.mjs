@@ -52,9 +52,10 @@ const SERVICE_KEY = envVar('SUPABASE_SERVICE_ROLE_KEY');
 // Mirrored from components/auth-gate.tsx, deliberately not imported, so both must change together.
 // /legal/* joined the list on 2026-09-07: terms, privacy and safety have to be readable without an
 // account or nobody has agreed to them.
-const PUBLIC = ['/auth/signin', '/auth/signup', '/auth/forgot-password', '/auth/reset-password', '/trust',
-                '/legal/terms', '/legal/privacy', '/legal/safety'];
-const GATED = ['/', '/providers', '/services', '/how-it-works', '/become-provider',
+// `/` (the landing page) and /how-it-works joined on 2026-11-29 (backlog C2).
+const PUBLIC = ['/', '/auth/signin', '/auth/signup', '/auth/forgot-password', '/auth/reset-password', '/trust',
+                '/how-it-works', '/legal/terms', '/legal/privacy', '/legal/safety'];
+const GATED = ['/providers', '/services', '/become-provider',
   '/bookings', '/wallet', '/profile', '/notifications', '/admin'];
 
 let pass = 0, fail = 0;
@@ -63,9 +64,10 @@ const no = (m) => { console.log('  ✗ FAIL  ' + m); fail++; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const CHROME = [
+  process.env.CHROME_PATH,   // e.g. CHROME_PATH=/snap/bin/brave on Linux
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-].find((p) => { try { readFileSync(p); return true; } catch { return false; } });
+].find((p) => { if (!p) return false; try { readFileSync(p); return true; } catch { return false; } });
 
 // ---------------------------------------------------------------- CDP plumbing
 let ws = null, msgId = 0;
@@ -458,7 +460,8 @@ try {
   // ═══════════════ (c) ?next= comes back, and cannot be weaponised ═══════════════
   console.log('\n[c) ?next= survives the detour]');
   {
-    const deep = '/services?category=electrician';
+    // Saathi-only (lib/surface.ts) sends /services to the errand page, so the deep link is an errand one.
+    const deep = '/services/saathi?new=1';
     await signOut();
     await send('Page.navigate', { url: APP + deep });
     await waitFor(`location.pathname === '/auth/signin'`, { label: 'the gate to redirect' });
@@ -467,10 +470,10 @@ try {
     else no(`the gate stashed "${stashed}" instead of "${deep}"`);
 
     await signIn(customer, deep);
-    const landedOn = await soft(waitFor(`location.pathname === '/services'`,
+    const landedOn = await soft(waitFor(`location.pathname === '/services/saathi'`,
       { label: 'the original destination', timeout: 20000 }));
     const at = await here();
-    if (landedOn && at.includes('category=electrician')) ok(`sign-in returned to ${at} rather than /`);
+    if (landedOn && at.includes('new=1')) ok(`sign-in returned to ${at} rather than /`);
     else no(`sign-in dropped the destination — landed on ${at}`);
   }
   {
@@ -516,7 +519,7 @@ try {
     if (!/Mumbai, MH/i.test(navText)) ok('the dead location chip is gone for signed-in users too');
     else no('the signed-in navbar still shows the location chip: ' + navText.slice(0, 80));
     const nav = await evaluate(`[...document.querySelectorAll('nav a[href]')].map(a => a.getAttribute('href'))`);
-    for (const link of ['/services', '/providers', '/become-provider']) {
+    for (const link of ['/services/saathi', '/become-provider']) {   // Saathi-only nav (lib/surface.ts)
       if (nav.includes(link)) ok(`the navbar offers ${link} again`);
       else no(`the navbar is missing ${link} for a signed-in customer`);
     }
@@ -533,7 +536,7 @@ try {
     if (footEl.links.includes('/how-it-works')) ok('…but is still reachable from the footer');
     else no('/how-it-works is in neither the navbar nor the footer — it is unreachable');
     const foot = footEl.text;
-    if (/Popular Services/i.test(foot)) ok('the footer\'s Popular Services column is back');
+    if (/Services/.test(foot) && footEl.links.includes('/services/saathi')) ok('the footer\'s Services column is back');
     else no('the footer is still in its signed-out shape for a signed-in customer');
 
     // /how-it-works is the one server component in the app, so it exercises a different path

@@ -37,7 +37,7 @@ import { SAATHI_ONLY } from '@/lib/surface';
 /* Unbuilt pages (About, Careers, Press, Help Center) are left out rather than shown with a
    "Soon" chip: a list of things that don't exist yet tells a new user nothing useful. */
 const company: FooterLink[] = [
-  { label: 'How It Works', href: '/how-it-works' },
+  { label: 'How It Works', href: '/how-it-works', public: true },
   /* A real destination, so it belongs here rather than under a "Soon" chip — and `public` because
      /trust is on AuthGate's list, so unlike every other link in this footer it still WORKS with no
      session. That flag is why it survives the signed-out filter below. */
@@ -113,7 +113,7 @@ export default function Footer() {
         <div className={`grid grid-cols-1 md:grid-cols-2 gap-10 ${showServices ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
           {/* Brand */}
           <div>
-            <Link href={user ? '/' : '/auth/signin'} className="flex items-center gap-2 mb-4">
+            <Link href="/" className="flex items-center gap-2 mb-4">
               <span className="text-2xl">🙏</span>
               <span className="text-2xl font-bold text-white">Seva</span>
               <span className="text-2xl">🙏</span>

@@ -38,11 +38,15 @@ import { isHiddenRoute, SAATHI_HOME } from '@/lib/surface';
    notice WITHOUT an account. A terms page behind a login is a terms page nobody agreed to.
    ⚠️ This list is mirrored, deliberately not imported, in scripts/ui-check-auth-gate.mjs — a new
    public page is not public until it is on BOTH, and that is how /trust once shipped unreachable. */
+/* `/` and /how-it-works joined on 29 Nov 2026 (backlog C2): a signed-out visitor at `/` gets the
+   landing page (components/landing.tsx) instead of a bare sign-in form, and the explainer it links
+   to. Both are static copy — no PII, no per-user reads. `/` is matched EXACTLY, never as a prefix. */
 const PUBLIC_ROUTES = ['/auth/signin', '/auth/signup', '/auth/forgot-password', '/auth/reset-password',
-                       '/trust', '/legal'];
+                       '/trust', '/legal', '/how-it-works'];
 
 const isPublic = (pathname: string) =>
-  PUBLIC_ROUTES.some((route) => pathname === route || pathname.startsWith(route + '/'));
+  pathname === '/'
+  || PUBLIC_ROUTES.some((route) => pathname === route || pathname.startsWith(route + '/'));
 
 export default function AuthGate({ children }: { children: React.ReactNode }) {
   const { user, profile, loading } = useAuth();

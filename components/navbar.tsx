@@ -239,9 +239,8 @@ export default function Navbar() {
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
-          {/* Logo. Home is gated too, so signed out it points at the sign-in page instead of
-              bouncing off / on the way there. */}
-          <Link href={user ? '/' : '/auth/signin'} className="flex items-center gap-2 flex-shrink-0">
+          {/* Logo. `/` is the landing page signed out and the home page signed in. */}
+          <Link href="/" className="flex items-center gap-2 flex-shrink-0">
             <span className="text-2xl">🙏</span>
             <span className="text-xl font-bold text-[#138808]">Seva</span>
             <span className="text-2xl">🙏</span>
@@ -482,6 +481,19 @@ export default function Navbar() {
               </>
             )}
           </div>
+
+          {/* Signed out, away from the auth pages (where these would point at the page you are on):
+              one way in, on every screen size. `/` is a public landing page now (backlog C2). */}
+          {!loading && !user && !pathname.startsWith('/auth') && (
+            <div className="flex items-center gap-2">
+              <Link href="/auth/signin" className="text-sm font-medium text-gray-300 hover:text-white px-3 py-2">
+                Sign in
+              </Link>
+              <Link href="/auth/signup" className="saffron-btn rounded-xl px-4 py-2 text-sm font-semibold">
+                Join free
+              </Link>
+            </div>
+          )}
 
           {/* Mobile menu button — only when there is a menu to open.
               Signed out the panel below holds nothing at all now (no nav links, and the auth pair
