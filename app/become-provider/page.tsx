@@ -115,6 +115,8 @@ export default function BecomeProviderPage() {
         if (data) { setCategories([...live, data as CategoryRow]); return; }
       }
       setCategories(live);
+      // One live service: nothing to choose, so choose it (one less tap for a new applicant).
+      if (live.length === 1 && !chosen) setForm((f) => (f.categoryId ? f : { ...f, categoryId: live[0].id }));
     })();
     return () => { active = false; };
   }, [application?.category_id]);
@@ -455,6 +457,7 @@ export default function BecomeProviderPage() {
   }
 
   // ──────────────────────────────────────────────────────── the application form
+  const isRunner = categories.find((c) => c.id === form.categoryId)?.slug === 'saathi';
   const bioLeft = BIO_MAX - form.bio.length;
 
   return (
@@ -514,9 +517,9 @@ export default function BecomeProviderPage() {
             </div>
           </Field>
 
-          <Field label="Name customers will see" required>
+          <Field label={isRunner ? 'Your name, as customers will see it' : 'Name customers will see'} required>
             <input value={form.businessName} onChange={(e) => setForm({ ...form, businessName: e.target.value })}
-              className={inputClass} placeholder="e.g. Ramesh Electricals" />
+              className={inputClass} placeholder={isRunner ? 'e.g. Ramesh K.' : 'e.g. Ramesh Electricals'} />
           </Field>
 
           <div className="grid sm:grid-cols-2 gap-4">
@@ -534,8 +537,12 @@ export default function BecomeProviderPage() {
             value={basePoint}
             onChange={setBasePoint}
             defaultQuery={[form.area, form.city].filter(Boolean).join(', ')}
+            runner={isRunner}
           />
 
+          {/* A runner is paid per errand, at the fee each customer offers, so an hourly rate is a
+              number nobody uses — asking for it only makes them wonder what it is for. */}
+          {!isRunner && (
           <div className="grid sm:grid-cols-2 gap-4">
             <Field label="Your hourly rate (₹)">
               <input type="number" inputMode="numeric" value={form.hourlyRate}
@@ -548,12 +555,15 @@ export default function BecomeProviderPage() {
                 className={inputClass} placeholder="5" />
             </Field>
           </div>
+          )}
 
-          <Field label="A line about your work">
+          <Field label={isRunner ? 'A line about you' : 'A line about your work'}>
             <textarea value={form.bio}
               onChange={(e) => setForm({ ...form, bio: e.target.value.slice(0, BIO_MAX) })}
               rows={3} className={`${inputClass} resize-none`}
-              placeholder="What you do, and what you're good at." />
+              placeholder={isRunner
+                ? 'How you get around (bike, scooter, on foot) and the kind of errands you like.'
+                : "What you do, and what you're good at."} />
             <p className="text-xs text-gray-600 mt-1.5 text-right">{bioLeft} characters left</p>
           </Field>
 
@@ -665,7 +675,8 @@ function Field({ label, required, children }: { label: string; required?: boolea
 
    `onPersist` is supplied on the status screens, where the row exists and the base can be saved on
    the spot; in the application form it is omitted and the point is written after the row exists. */
-function ServiceBaseSection({ value, onChange, onPersist, defaultQuery, userId }: {
+function ServiceBaseSection({ value, onChange, onPersist, defaultQuery, userId, runner }: {
+  runner?: boolean;
   value: BasePoint | null;
   onChange: (point: BasePoint | null) => void;
   onPersist?: (point: BasePoint) => Promise<{ error?: string }>;
@@ -736,7 +747,7 @@ function ServiceBaseSection({ value, onChange, onPersist, defaultQuery, userId }
     <div className="bg-[#161616] border border-[#2a2a2a] rounded-2xl p-5 sm:p-6 text-left mb-8">
       <h3 className="font-semibold text-white flex items-center gap-2 mb-1">
         <MapPin className="w-4 h-4 text-[#FF9933]" />
-        Where you work from
+        {runner ? 'Where you usually start from' : 'Where you work from'}
       </h3>
       <p className="text-xs text-gray-400 mb-4 leading-relaxed">
         We use this to show you to customers nearby. They only ever see <span className="text-gray-300">how far away you are</span> —
@@ -758,7 +769,7 @@ function ServiceBaseSection({ value, onChange, onPersist, defaultQuery, userId }
           : <><Navigation className="w-4 h-4" />Use my current location</>}
       </button>
       <p className="text-[11px] text-gray-500 mt-2 mb-4 leading-relaxed">
-        Do this while you&apos;re <span className="text-gray-300">at your shop or work base</span>. It&apos;s a
+        Do this while you&apos;re <span className="text-gray-300">{runner ? 'where you usually are when you take errands (home is fine)' : 'at your shop or work base'}</span>. It&apos;s a
         one-time reading — we never follow your position afterwards.
       </p>
 
@@ -768,7 +779,7 @@ function ServiceBaseSection({ value, onChange, onPersist, defaultQuery, userId }
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); find(); } }}
           className={inputClass}
-          placeholder="Or type your address — Shop No 4, Koramangala, Bengaluru"
+          placeholder={runner ? 'Or type an area or landmark — e.g. Kurla West station' : 'Or type your address — Shop No 4, Koramangala, Bengaluru'}
         />
         <button type="button" onClick={find} disabled={searching || saving}
           className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#2a2a2a] text-sm text-gray-300 hover:text-white hover:border-[#FF9933]/50 transition-all disabled:opacity-60 whitespace-nowrap">
@@ -844,8 +855,13 @@ function ServiceBaseSection({ value, onChange, onPersist, defaultQuery, userId }
         <div className="mt-4 flex items-start gap-2 bg-[#1e1e1e] border border-[#2a2a2a] rounded-xl px-3 py-2.5">
           <AlertTriangle className="w-4 h-4 text-gray-500 flex-shrink-0 mt-0.5" />
           <p className="text-xs text-gray-400">
-            No location set yet — you <span className="text-gray-300">won&apos;t appear</span> when customers search for
-            providers near them. Everything else about your profile still works.
+            {runner ? (
+              <>No location set yet — you <span className="text-gray-300">won&apos;t be told</span> about errands near you
+              until you add one. Everything else about your profile still works.</>
+            ) : (
+              <>No location set yet — you <span className="text-gray-300">won&apos;t appear</span> when customers search for
+              providers near them. Everything else about your profile still works.</>
+            )}
           </p>
         </div>
       )}

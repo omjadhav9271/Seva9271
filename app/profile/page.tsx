@@ -148,11 +148,14 @@ export default function ProfilePage() {
             {/* Name + Role */}
             <div className="mb-5">
               <h2 className="text-2xl font-black text-white">{profile?.full_name ?? 'User'}</h2>
-              <div className="flex items-center gap-3 mt-2">
-                <span className="text-sm text-gray-400">{user.email}</span>
+              <div className="flex flex-wrap items-center gap-3 mt-2">
+                <span className="text-sm text-gray-400 break-all">{user.email}</span>
+                {/* A wallet tier means nothing while errands are paid directly by UPI. */}
+                {!SAATHI_ONLY && (
                 <span className={`text-xs px-2.5 py-1 rounded-full font-semibold bg-gradient-to-r ${tierColors[profile?.wallet_tier ?? 'silver']} text-white capitalize`}>
                   {profile?.wallet_tier ?? 'Silver'} Member
                 </span>
+                )}
                 <span className="text-xs px-2.5 py-1 rounded-full bg-[#138808]/10 border border-[#138808]/20 text-[#138808] capitalize">
                   {profile?.role ?? 'Customer'}
                 </span>
@@ -172,7 +175,7 @@ export default function ProfilePage() {
                 ) : (
                   <div className="flex items-center gap-2.5 text-sm text-gray-300">
                     <User className="w-4 h-4 text-[#FF9933]" />
-                    {profile?.full_name ?? 'Not set'}
+                    {profile?.full_name || 'Not set'}
                   </div>
                 )}
               </div>
@@ -189,7 +192,7 @@ export default function ProfilePage() {
                 ) : (
                   <div className="flex items-center gap-2.5 text-sm text-gray-300">
                     <Phone className="w-4 h-4 text-[#FF9933]" />
-                    {profile?.phone ?? 'Not set'}
+                    {profile?.phone || 'Not set'}
                   </div>
                 )}
               </div>
@@ -206,7 +209,7 @@ export default function ProfilePage() {
                 ) : (
                   <div className="flex items-center gap-2.5 text-sm text-gray-300">
                     <MapPin className="w-4 h-4 text-[#FF9933]" />
-                    {profile?.city ?? 'Not set'}
+                    {profile?.city || 'Not set'}
                   </div>
                 )}
               </div>
@@ -223,7 +226,7 @@ export default function ProfilePage() {
                 ) : (
                   <div className="flex items-center gap-2.5 text-sm text-gray-300">
                     <MapPin className="w-4 h-4 text-gray-500" />
-                    {profile?.state ?? 'Not set'}
+                    {profile?.state || 'Not set'}
                   </div>
                 )}
               </div>
@@ -241,7 +244,7 @@ export default function ProfilePage() {
                 ) : (
                   <div className="flex items-start gap-2.5 text-sm text-gray-300">
                     <MapPin className="w-4 h-4 text-gray-500 mt-0.5 flex-shrink-0" />
-                    {profile?.address ?? 'Not set'}
+                    {profile?.address || 'Not set'}
                   </div>
                 )}
               </div>
@@ -265,13 +268,13 @@ export default function ProfilePage() {
           </div>
           {Number(profile?.reputation_score ?? 0) === 0 ? (
             <p className="text-sm text-gray-500">
-              Not rated yet — complete bookings and exchange reviews to build your reputation on Seva.
+              Not rated yet. Finish an errand and rate each other to start building your record on Seva.
             </p>
           ) : (
             <>
               <p className="text-xs text-gray-500 mb-4">
-                Computed from your verified bookings: weighted reviews from providers, plus your
-                cancellation and dispute record. Updates automatically as you use Seva.
+                Worked out from what the people you dealt with said about you, plus how often you
+                cancelled or ended up in a dispute. It updates by itself as you use Seva.
               </p>
               {repSnapshot && (
                 <div className="grid grid-cols-3 gap-4">
