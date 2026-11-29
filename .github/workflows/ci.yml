@@ -22,4 +22,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: node scripts/test-metrics.mjs
       - run: npm run build

@@ -10,6 +10,7 @@ import { Scale, BadgeCheck, Tag, ChevronRight, ShieldCheck, Footprints } from 'l
 import { supabase } from '@/lib/supabase';
 import { useAdminGuard, fetchProviderApplications } from '@/lib/admin';
 import AdminNav from '@/components/admin-nav';
+import LaunchMetricsPanel from '@/components/launch-metrics';
 
 type Counts = { disputes: number | null; providers: number | null; categories: number | null; openErrands: number | null };
 
@@ -85,17 +86,18 @@ export default function AdminHomePage() {
 
   return (
     <div className="min-h-screen bg-[#0d0d0d] pt-20">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
         <div className="flex items-center gap-3 mb-2">
           <ShieldCheck className="w-7 h-7 text-[#FF9933]" />
           <h1 className="text-3xl font-black text-white">Admin</h1>
         </div>
         <p className="text-sm text-gray-400 mb-6">
-          Everything here is gated on <span className="text-gray-300">role=&apos;admin&apos;</span>, which is
-          server-controlled — the DB re-checks it on every read and write.
+          How Saathi is doing, and what is waiting for you.
         </p>
 
         <AdminNav counts={{ disputes: counts.disputes ?? undefined, providers: counts.providers ?? undefined }} />
+
+        <LaunchMetricsPanel />
 
         <div className="space-y-3">
           {cards.map(({ href, icon: Icon, title, blurb, count, unit }) => (

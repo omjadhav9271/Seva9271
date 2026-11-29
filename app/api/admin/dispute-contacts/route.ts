@@ -27,12 +27,18 @@ export async function GET(req: Request) {
   const disputeId = new URL(req.url).searchParams.get('disputeId');
   if (!disputeId) return NextResponse.json({ error: 'disputeId required' }, { status: 400 });
 
-  const { data: dispute } = await admin.from('disputes').select('booking_id').eq('id', disputeId).maybeSingle();
+  const { data: dispute } = await admin
+    .from('disputes').select('booking_id, errand_id').eq('id', disputeId).maybeSingle();
   if (!dispute) return NextResponse.json({ error: 'dispute not found' }, { status: 404 });
 
-  const { data: booking } = await admin
-    .from('bookings').select('customer_id, provider_id').eq('id', dispute.booking_id).maybeSingle();
-  if (!booking) return NextResponse.json({ error: 'booking not found' }, { status: 404 });
+  /* A dispute is about a booking OR an errand (20260913120000). Errand disputes have no
+     booking_id, so the parties come from the errand: customer_id and runner_id (a provider id). */
+  const { data: booking } = dispute.booking_id
+    ? await admin.from('bookings').select('customer_id, provider_id').eq('id', dispute.booking_id).maybeSingle()
+    : dispute.errand_id
+      ? await admin.from('errands').select('customer_id, provider_id:runner_id').eq('id', dispute.errand_id).maybeSingle()
+      : { data: null };
+  if (!booking) return NextResponse.json({ error: 'the booking or errand behind this dispute was not found' }, { status: 404 });
 
   const emailOf = async (uid: string | null | undefined) => {
     if (!uid) return null;

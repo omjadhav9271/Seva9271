@@ -150,6 +150,9 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
         setErrandCase(row);
         // Signed per view; the errand-receipts read policy already admits an admin.
         setProofUrl(row?.receipt_url ? await errandReceiptSignedUrl(row.receipt_url) : null);
+        // Phone numbers for both sides: the admin's first move on an errand case is a call.
+        const c = await fetchDisputeContacts(params.id);
+        setContacts('data' in c ? c.data : null);
       }
       setLoading(false);
       return;
@@ -291,14 +294,16 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
 
   const amount = booking ? (booking.price_charged ?? booking.price_agreed ?? booking.total_amount) : 0;
   const split = moneySplit(outcome, Number(amount), Number(refundAmt));
-  const providerName = booking?.service_providers?.business_name ?? 'Provider';
-  const customerName = customer?.full_name ?? 'Customer';
+  const isErrandCase = !!dispute.errand_id;
+  const providerLabel = isErrandCase ? 'Runner' : 'Provider';
+  const providerName = booking?.service_providers?.business_name ?? errandCase?.runner_name ?? providerLabel;
+  const customerName = customer?.full_name ?? errandCase?.customer_name ?? 'Customer';
   const nameFor = (senderId: string) => (senderId === booking?.customer_id ? customerName : providerName);
   const raiserName = dispute.raiser_role === 'customer' ? customerName : providerName;
   const accusedRole: 'customer' | 'provider' = dispute.raiser_role === 'customer' ? 'provider' : 'customer';
   const accusedName = accusedRole === 'customer' ? customerName : providerName;
   const categoryName = booking?.service_categories?.name
-    ?? booking?.service_providers?.service_categories?.name ?? 'Service';
+    ?? booking?.service_providers?.service_categories?.name ?? (isErrandCase ? 'Saathi errand' : 'Service');
 
   return (
     <div className="min-h-screen bg-[#0d0d0d] pt-20">
@@ -329,12 +334,11 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
                 {' · '}{fmtTime(dispute.created_at)}
               </p>
               <p className="text-sm text-gray-400 mt-1">
-                {categoryName}{' · '}
                 {dispute.booking_id
-                  ? <>booking <span className="font-mono text-xs">#{dispute.booking_id.slice(0, 8)}</span></>
+                  ? <>{categoryName}{' · '}booking <span className="font-mono text-xs">#{dispute.booking_id.slice(0, 8)}</span></>
                   : <>Saathi errand <span className="font-mono text-xs">#{dispute.errand_id?.slice(0, 8)}</span></>}
                 {' · '}case <span className="font-mono text-xs">{shortId(dispute.id)}</span>
-                {' · '}scheduled {booking?.scheduled_date ?? '—'} {booking?.scheduled_time?.slice(0, 5) ?? ''}
+                {booking && <>{' · '}scheduled {booking.scheduled_date ?? '—'} {booking.scheduled_time?.slice(0, 5) ?? ''}</>}
               </p>
               {booking?.notes?.trim() && (
                 <p className="text-xs text-gray-500 mt-1">Work booked: {booking.notes.trim()}</p>
@@ -350,7 +354,7 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
             </div>
             {dispute.status === 'resolved' && (
               <div className="bg-[#138808]/10 border border-[#138808]/20 rounded-xl p-3 text-sm">
-                <p className="text-[#138808] font-semibold">{dispute.outcome ? OUTCOME_LABELS[dispute.outcome] : 'Resolved'}</p>
+                <p className="text-[#138808] font-semibold">{dispute.outcome ? (isErrandCase ? ERRAND_OUTCOME_LABELS[dispute.outcome] : OUTCOME_LABELS[dispute.outcome]) : 'Resolved'}</p>
                 <p className="text-xs text-gray-400 mt-1">
                   Fault: {dispute.fault_party && dispute.fault_party !== 'none'
                     ? `${dispute.fault_party === 'customer' ? customerName : providerName} (${dispute.fault_party})`
@@ -473,15 +477,15 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
                 <div className="bg-[#1e1e1e] rounded-xl p-3">
                   <p className="text-xs text-gray-500 mb-1">Customer</p>
                   <p className="text-white font-semibold">{customerName}</p>
-                  <p className="text-xs text-[#5da9ff] mt-1">Trust {Number(customer?.reputation_score ?? 0).toFixed(1)}</p>
+                  {!isErrandCase && <p className="text-xs text-[#5da9ff] mt-1">Trust {Number(customer?.reputation_score ?? 0).toFixed(1)}</p>}
                 </div>
                 <div className="bg-[#1e1e1e] rounded-xl p-3">
-                  <p className="text-xs text-gray-500 mb-1">Provider</p>
+                  <p className="text-xs text-gray-500 mb-1">{providerLabel}</p>
                   <p className="text-white font-semibold">{providerName}</p>
-                  <p className="text-xs text-[#5da9ff] mt-1">
+                  {!isErrandCase && <p className="text-xs text-[#5da9ff] mt-1">
                     Trust {Number(booking?.service_providers?.reputation_score ?? 0).toFixed(1)}
                     <span className="text-gray-500"> · {Number(booking?.service_providers?.rating ?? 0).toFixed(1)}★</span>
-                  </p>
+                  </p>}
                 </div>
               </div>
             </div>
@@ -495,12 +499,12 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
               </h2>
               {contacts ? (
                 <div className="grid grid-cols-2 gap-4 text-sm">
-                  {([['Customer', contacts.customer], ['Provider', contacts.provider]] as const).map(([label, c]) => (
+                  {([['Customer', contacts.customer, 'customer'], [providerLabel, contacts.provider, 'provider']] as const).map(([label, c, role]) => (
                     <div key={label} className="bg-[#1e1e1e] rounded-xl p-3 space-y-1.5">
                       <p className="text-xs text-gray-500">
                         {label}
                         <span className="text-gray-600">
-                          {' · '}{label.toLowerCase() === dispute.raiser_role ? 'raised this dispute' : 'responding party'}
+                          {' · '}{role === dispute.raiser_role ? 'raised this dispute' : 'responding party'}
                         </span>
                       </p>
                       <p className="text-white font-semibold truncate">{c.business_name || c.name || '—'}</p>
@@ -530,7 +534,8 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
             </div>
 
             {/* Timeline — where "he never arrived" is settled by timestamps. */}
-            <div className="bg-[#161616] border border-[#2a2a2a] rounded-2xl p-5">
+            {/* Hidden on an errand case: an errand has neither (its moments are in the errand panel). */}
+            <div className={`bg-[#161616] border border-[#2a2a2a] rounded-2xl p-5 ${isErrandCase ? 'hidden' : ''}`}>
               <h2 className="font-bold text-white text-sm uppercase tracking-wide mb-4 flex items-center gap-2">
                 <Clock className="w-4 h-4 text-[#FF9933]" />Timeline
               </h2>
@@ -647,9 +652,18 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
               <div className="bg-[#161616] border border-[#2a2a2a] rounded-2xl p-5">
                 <h2 className="font-bold text-white text-sm uppercase tracking-wide mb-1">Settled</h2>
                 <p className="text-xs text-gray-500">
-                  Read back from the ledger and the dispute row — not recomputed from the fee.
+                  {isErrandCase ? 'What this decision did.' : 'Read back from the ledger and the dispute row — not recomputed from the fee.'}
                 </p>
-                <DisputeSettlement dispute={dispute} amountFallback={Number(amount)} viewerRole={null} />
+                {isErrandCase ? (
+                  <p className="text-sm text-gray-300 mt-3">
+                    No money moved through Seva: the customer pays the runner directly on an errand.
+                    {dispute.fault_party && dispute.fault_party !== 'none'
+                      ? ` Fault went to the ${dispute.fault_party === 'customer' ? 'customer' : 'runner'}, which counts against their record.`
+                      : ' No one was found at fault.'}
+                  </p>
+                ) : (
+                  <DisputeSettlement dispute={dispute} amountFallback={Number(amount)} viewerRole={null} />
+                )}
               </div>
             )}
 
@@ -703,7 +717,8 @@ export default function AdminDisputeDetailPage({ params }: { params: { id: strin
             </div>
 
             {/* Chat evidence */}
-            <div className="bg-[#161616] border border-[#2a2a2a] rounded-2xl p-5">
+            {/* Hidden on an errand case: an errand has neither (its moments are in the errand panel). */}
+            <div className={`bg-[#161616] border border-[#2a2a2a] rounded-2xl p-5 ${isErrandCase ? 'hidden' : ''}`}>
               <h2 className="font-bold text-white text-sm uppercase tracking-wide mb-4 flex items-center gap-2">
                 <MessageSquare className="w-4 h-4 text-[#FF9933]" />Chat thread
                 <span className="text-gray-500 font-normal normal-case">({messages.length} messages, immutable)</span>

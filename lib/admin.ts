@@ -213,3 +213,18 @@ export async function adminDisputeRefund(
   if (!res.ok) return { error: json?.error ?? 'Refund failed at the gateway.' };
   return { ok: true, ...json };
 }
+
+/* ------------------------------------------------------------------ Launch metrics (backlog F1)
+   Computed server-side over every errand (lib/metrics.ts); a client count would only see the rows
+   RLS lets this admin read. */
+export async function fetchLaunchMetrics(
+  days: number,
+): Promise<{ data: import('@/lib/metrics').LaunchMetrics } | { error: string }> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const token = session?.access_token;
+  if (!token) return { error: 'Please sign in again.' };
+  const res = await fetch(`/api/admin/metrics?days=${days}`, { headers: { Authorization: `Bearer ${token}` } });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) return { error: json?.error ?? 'Could not load the numbers.' };
+  return { data: json };
+}
