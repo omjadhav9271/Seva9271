@@ -165,96 +165,6 @@ export default function RunnerFeedPage() {
             </Link>
           </div>
 
-          {/* The ladder, visible. What it takes and what it unlocks — never the formula behind
-              the trust number, which is a different thing and stays ours. */}
-          {tier && (
-            <div className={`mt-6 rounded-2xl border border-[#2a2a2a] bg-[#161616] p-5 ring-1 ${ts.ring}`}>
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <span className={`text-xs font-bold uppercase tracking-wide px-2.5 py-1 rounded-full ${ts.bg} ${ts.text}`}>
-                    {tier.label} runner
-                  </span>
-                  <p className="text-sm text-gray-400 mt-2">
-                    You can handle up to{' '}
-                    <strong className="text-white">
-                      {tier.goods_limit === null ? 'any amount' : rupees(tier.goods_limit)}
-                    </strong>{' '}
-                    of a customer&apos;s money.{' '}
-                    <span className="text-gray-500">Errands with nothing to buy have no limit at all.</span>
-                  </p>
-                </div>
-                {/* Both halves of the two-track system, side by side and always — the count that
-                    moves the ladder and the score that gates it.
-
-                    🔴 The score used to appear ONLY inside the progress-to-next sentence below,
-                    which is rendered only when there IS a next rung. So a Platinum runner — the
-                    one person who has earned the number — was the one person never shown it. The
-                    spec asks the dashboard for tier + score + progress + breakdown; three of those
-                    were conditional on not being finished. */}
-                <div className="flex items-center gap-6 text-right">
-                  <div>
-                    <p className="text-2xl font-black text-white">{Number(tier.trust).toFixed(2)}</p>
-                    <p className="text-xs text-gray-500">trust score</p>
-                  </div>
-                  <div>
-                    <p className="text-2xl font-black text-white">{tier.errands_done}</p>
-                    <p className="text-xs text-gray-500">errands settled</p>
-                  </div>
-                </div>
-              </div>
-
-              {tier.next_label && (
-                <div className="mt-4 pt-4 border-t border-[#2a2a2a] flex items-start gap-2 text-sm">
-                  <TrendingUp className="w-4 h-4 text-teal-400 mt-0.5 flex-shrink-0" />
-                  <p className="text-gray-400">
-                    <strong className="text-white">{tier.next_label}</strong> needs{' '}
-                    {Number(tier.errands_to_next) > 0
-                      ? `${tier.errands_to_next} more errand${tier.errands_to_next === 1 ? '' : 's'}`
-                      : 'no more errands'}
-                    {Number(tier.trust_to_next) > 0
-                      ? ` and ${tier.trust_to_next} more on your trust score.`
-                      : `. Your trust score already qualifies.`}
-                  </p>
-                </div>
-              )}
-
-              {/* How they actually score on each thing they are judged on — which is different
-                  from, and more useful than, one number. What each answer is WORTH stays ours:
-                  my_errand_dimensions returns no weights, and the column has no grant to leak. */}
-              {dims.length > 0 && (
-                <div className="mt-4 pt-4 border-t border-[#2a2a2a]">
-                  <p className="text-xs uppercase tracking-wide text-gray-500 mb-3">
-                    What customers rate you on
-                  </p>
-                  <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-3">
-                    {dims.map((d) => (
-                      <div key={d.code}>
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-sm text-gray-300 truncate" title={d.help}>{d.label}</dt>
-                          <dd className="inline-flex items-center gap-1.5 flex-shrink-0 text-sm font-semibold text-white">
-                            <Star className="w-3.5 h-3.5 text-[#FF9933] fill-[#FF9933]" />
-                            {Number(d.avg_score).toFixed(1)}
-                          </dd>
-                        </div>
-                        {/* A bar, so a weak dimension is visible without reading four numbers. */}
-                        <div className="mt-1 h-1 rounded-full bg-[#0f0f0f] overflow-hidden">
-                          <div className="h-full bg-[#FF9933]/60" style={{ width: `${(Number(d.avg_score) / 5) * 100}%` }} />
-                        </div>
-                        <p className="text-[11px] text-gray-600 mt-1">
-                          from {d.n} rating{d.n === 1 ? '' : 's'}
-                        </p>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              )}
-
-              <Link href="/trust" className="mt-4 inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white transition-colors">
-                <HelpCircle className="w-3.5 h-3.5" /> How trust works on Seva
-              </Link>
-            </div>
-          )}
-
           <div className="mt-5 flex flex-wrap items-center gap-2">
             <span className="text-xs text-gray-500 mr-1">Within</span>
             {[5, 15, 40].map((km) => (
@@ -280,37 +190,11 @@ export default function RunnerFeedPage() {
       </div>
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-4">
-        {/* Before the feed, because it gates the feed. A runner with no UPI ID can read every
-            errand here and take none of them, and finding that out from a server error on the one
-            button you came to press is the worst possible way to learn it. */}
-        {/* Owed to Seva. Shown only when there is something to show, and it does NOT block taking
-            work: a runner who owes ₹18 should not be locked out of earning the money to pay it.
-            The point is that they are told, early and in their own words. */}
-        {fees && Number(fees.outstanding) > 0 && (
-          <div className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-5">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0">
-                <p className="font-semibold text-white">
-                  You owe Seva {rupees(fees.outstanding)}
-                </p>
-                <p className="text-sm text-gray-400 mt-1">
-                  Our share of {fees.errand_count} settled errand{fees.errand_count === 1 ? '' : 's'} —
-                  charged on your fee only, never on what you spent for the customer. We&apos;ll send
-                  you a request to pay it; nothing is deducted from you automatically, because your
-                  customers pay you directly and we are never in the middle.
-                </p>
-              </div>
-              <p className="text-2xl font-black text-white whitespace-nowrap">{rupees(fees.outstanding)}</p>
-            </div>
-          </div>
-        )}
-
-        {payout && (
-          <PayoutDetailsCard
-            details={payout}
-            tone={payout.upi_vpa ? 'settings' : 'prompt'}
-            onSaved={() => { fetchMyPayoutDetails().then(setPayout); }}
-          />
+        {/* Jobs first: this is the screen a runner opens to find work. The UPI prompt stays above
+            them only while it is missing, because without it no errand can be taken. */}
+        {payout && !payout.upi_vpa && (
+          <PayoutDetailsCard details={payout} tone="prompt"
+            onSaved={() => { fetchMyPayoutDetails().then(setPayout); }} />
         )}
 
         {error && (
@@ -365,10 +249,13 @@ export default function RunnerFeedPage() {
                     <MapPin className="w-3.5 h-3.5" /> {errandDistance(e.distance_km)}
                   </span>
                 )}
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5" /> {e.pickup_pincode ?? 'area not given'}
-                  {e.drop_pincode ? ` → ${e.drop_pincode}` : e.two_stop ? ' → second stop' : ''}
-                </span>
+                {/* A GPS-pinned errand may carry no pincode; the distance above already places it. */}
+                {(e.pickup_pincode || e.drop_pincode || e.two_stop) && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5" /> {e.pickup_pincode ?? 'Pickup'}
+                    {e.drop_pincode ? ` → ${e.drop_pincode}` : e.two_stop ? ' → second stop' : ''}
+                  </span>
+                )}
                 {/* Phrased by WHO HOLDS THE MONEY, not by the sticker price. "₹6,000 to spend" and
                     "₹6,000, but they pay the shop" are different jobs, and only the second is open
                     to a new runner. */}
@@ -464,6 +351,124 @@ export default function RunnerFeedPage() {
             </div>
           );
         })}
+
+        {/* Your account: what you owe, where you are paid, and your record. */}
+        {/* Owed to Seva. Shown only when there is something to show, and it does NOT block taking
+            work: a runner who owes ₹18 should not be locked out of earning the money to pay it.
+            The point is that they are told, early and in their own words. */}
+        {fees && Number(fees.outstanding) > 0 && (
+          <div className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0">
+                <p className="font-semibold text-white">
+                  You owe Seva {rupees(fees.outstanding)}
+                </p>
+                <p className="text-sm text-gray-400 mt-1">
+                  Our share of {fees.errand_count} settled errand{fees.errand_count === 1 ? '' : 's'} —
+                  charged on your fee only, never on what you spent for the customer. We&apos;ll send
+                  you a request to pay it; nothing is deducted from you automatically, because your
+                  customers pay you directly and we are never in the middle.
+                </p>
+              </div>
+              <p className="text-2xl font-black text-white whitespace-nowrap">{rupees(fees.outstanding)}</p>
+            </div>
+          </div>
+        )}
+
+        {payout?.upi_vpa && (
+          <PayoutDetailsCard details={payout} tone="settings"
+            onSaved={() => { fetchMyPayoutDetails().then(setPayout); }} />
+        )}
+
+        {/* The ladder, visible. What it takes and what it unlocks — never the formula behind
+            the trust number, which is a different thing and stays ours. */}
+        {tier && (
+          <div className={`mt-6 rounded-2xl border border-[#2a2a2a] bg-[#161616] p-5 ring-1 ${ts.ring}`}>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <span className={`text-xs font-bold uppercase tracking-wide px-2.5 py-1 rounded-full ${ts.bg} ${ts.text}`}>
+                  {tier.label} runner
+                </span>
+                <p className="text-sm text-gray-400 mt-2">
+                  You can handle up to{' '}
+                  <strong className="text-white">
+                    {tier.goods_limit === null ? 'any amount' : rupees(tier.goods_limit)}
+                  </strong>{' '}
+                  of a customer&apos;s money.{' '}
+                  <span className="text-gray-500">Errands with nothing to buy have no limit at all.</span>
+                </p>
+              </div>
+              {/* Both halves of the two-track system, side by side and always — the count that
+                  moves the ladder and the score that gates it.
+
+                  🔴 The score used to appear ONLY inside the progress-to-next sentence below,
+                  which is rendered only when there IS a next rung. So a Platinum runner — the
+                  one person who has earned the number — was the one person never shown it. The
+                  spec asks the dashboard for tier + score + progress + breakdown; three of those
+                  were conditional on not being finished. */}
+              <div className="flex items-center gap-6 text-right">
+                <div>
+                  <p className="text-2xl font-black text-white">{Number(tier.trust).toFixed(2)}</p>
+                  <p className="text-xs text-gray-500">trust score</p>
+                </div>
+                <div>
+                  <p className="text-2xl font-black text-white">{tier.errands_done}</p>
+                  <p className="text-xs text-gray-500">errands settled</p>
+                </div>
+              </div>
+            </div>
+
+            {tier.next_label && (
+              <div className="mt-4 pt-4 border-t border-[#2a2a2a] flex items-start gap-2 text-sm">
+                <TrendingUp className="w-4 h-4 text-teal-400 mt-0.5 flex-shrink-0" />
+                <p className="text-gray-400">
+                  <strong className="text-white">{tier.next_label}</strong> needs{' '}
+                  {Number(tier.errands_to_next) > 0
+                    ? `${tier.errands_to_next} more errand${tier.errands_to_next === 1 ? '' : 's'}`
+                    : 'no more errands'}
+                  {Number(tier.trust_to_next) > 0
+                    ? ` and ${tier.trust_to_next} more on your trust score.`
+                    : `. Your trust score already qualifies.`}
+                </p>
+              </div>
+            )}
+
+            {/* How they actually score on each thing they are judged on — which is different
+                from, and more useful than, one number. What each answer is WORTH stays ours:
+                my_errand_dimensions returns no weights, and the column has no grant to leak. */}
+            {dims.length > 0 && (
+              <div className="mt-4 pt-4 border-t border-[#2a2a2a]">
+                <p className="text-xs uppercase tracking-wide text-gray-500 mb-3">
+                  What customers rate you on
+                </p>
+                <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-3">
+                  {dims.map((d) => (
+                    <div key={d.code}>
+                      <div className="flex items-center justify-between gap-3">
+                        <dt className="text-sm text-gray-300 truncate" title={d.help}>{d.label}</dt>
+                        <dd className="inline-flex items-center gap-1.5 flex-shrink-0 text-sm font-semibold text-white">
+                          <Star className="w-3.5 h-3.5 text-[#FF9933] fill-[#FF9933]" />
+                          {Number(d.avg_score).toFixed(1)}
+                        </dd>
+                      </div>
+                      {/* A bar, so a weak dimension is visible without reading four numbers. */}
+                      <div className="mt-1 h-1 rounded-full bg-[#0f0f0f] overflow-hidden">
+                        <div className="h-full bg-[#FF9933]/60" style={{ width: `${(Number(d.avg_score) / 5) * 100}%` }} />
+                      </div>
+                      <p className="text-[11px] text-gray-600 mt-1">
+                        from {d.n} rating{d.n === 1 ? '' : 's'}
+                      </p>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
+
+            <Link href="/trust" className="mt-4 inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white transition-colors">
+              <HelpCircle className="w-3.5 h-3.5" /> How trust works on Seva
+            </Link>
+          </div>
+        )}
       </div>
     </div>
   );

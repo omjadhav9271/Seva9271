@@ -341,7 +341,7 @@ export default function ErrandPage() {
               <Lock className="w-4 h-4 text-gray-500 mt-0.5 flex-shrink-0" />
               <div>
                 <p className="text-sm text-gray-300">
-                  {errand.pickup_pincode ? `Somewhere in ${errand.pickup_pincode}` : 'Area not given'}
+                  {errand.pickup_pincode ? `Somewhere in ${errand.pickup_pincode}` : 'Near the pinned location'}
                   {errand.drop_pincode ? ` → ${errand.drop_pincode}` : ''}
                 </p>
                 <p className="text-xs text-gray-500 mt-1">
