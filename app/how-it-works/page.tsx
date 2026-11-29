@@ -45,7 +45,7 @@ export default function HowItWorksPage() {
             How <span className="text-[#138808]">Seva</span> Works
           </h1>
           <p className="text-gray-400 text-lg mb-8">
-            Seva is open for one service today \u2014 Saathi, our errand runners. Here is exactly how
+            Seva is open for one service today: Saathi, our errand runners. Here is exactly how
             it works, including where your money goes.
           </p>
           <div className="flex flex-wrap gap-4 justify-center">
@@ -63,7 +63,7 @@ export default function HowItWorksPage() {
       <section className="py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center mb-12">
           <span className="text-[#FF9933] font-semibold text-sm uppercase tracking-wider">For Customers</span>
-          <h2 className="text-3xl font-black text-white mt-2">Get Service in 4 Steps</h2>
+          <h2 className="text-3xl font-black text-white mt-2">Get an errand done in 4 steps</h2>
         </div>
 
         <div className="grid md:grid-cols-4 gap-6 relative">
@@ -90,7 +90,7 @@ export default function HowItWorksPage() {
       <section className="py-20 bg-[#0a0a0a]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-12">
-            <span className="text-[#138808] font-semibold text-sm uppercase tracking-wider">For Service Providers</span>
+            <span className="text-[#138808] font-semibold text-sm uppercase tracking-wider">For Runners</span>
             <h2 className="text-3xl font-black text-white mt-2">Start Earning in 4 Steps</h2>
           </div>
 
@@ -118,7 +118,7 @@ export default function HowItWorksPage() {
           {[
             { icon: Shield, title: 'ID Verified', desc: 'Every provider\'s government photo ID is checked by our team before approval.', color: '#FF9933' },
             { icon: Star, title: 'Reviews you cannot buy', desc: 'Only someone you actually dealt with can rate you, after the money is confirmed \u2014 and neither side sees the other\u2019s until both have written.', color: '#138808' },
-            { icon: MapPin, title: 'Location Matching', desc: 'See providers near you first, sorted by distance and availability.', color: '#054187' },
+            { icon: MapPin, title: 'Nearest runners first', desc: 'Your errand goes to verified runners close to you first, then further out until someone takes it.', color: '#054187' },
             { icon: Wallet, title: 'Money stays yours', desc: 'You pay your runner directly by UPI. Seva never holds it \u2014 and caps how much of it a runner can be asked to handle.', color: '#FF9933' },
             { icon: MessageCircle, title: 'A number, not a chatbox', desc: 'You and your runner get each other\u2019s number when they take the errand, and only until it is settled.', color: '#138808' },
             { icon: Bell, title: 'Told, not guessed at', desc: 'You see how many runners were told about your errand, and hear the moment one takes it.', color: '#054187' },
@@ -161,14 +161,14 @@ export default function HowItWorksPage() {
 
       {/* CTA */}
       <section className="py-20 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-        <h2 className="text-3xl font-black text-white mb-4">Ready to Get Started?</h2>
-        <p className="text-gray-400 mb-8">Book independent, ID-verified professionals near you — with your payment protected until the job is done.</p>
+        <h2 className="text-3xl font-black text-white mb-4">Need something done?</h2>
+        <p className="text-gray-400 mb-8">Post it in a minute. An ID-verified runner near you picks it up, and you pay them directly by UPI.</p>
         <div className="flex flex-wrap gap-4 justify-center">
-          <Link href="/auth/signup" className="saffron-btn rounded-xl px-8 py-4 font-semibold">
-            Create Free Account
+          <Link href="/services/saathi?new=1" className="saffron-btn rounded-xl px-8 py-4 font-semibold">
+            Post an errand
           </Link>
-          <Link href="/services" className="border border-[#FF9933]/40 text-[#FF9933] hover:bg-[#FF9933]/10 rounded-xl px-8 py-4 font-semibold transition-all">
-            Browse Services
+          <Link href="/become-provider" className="border border-[#FF9933]/40 text-[#FF9933] hover:bg-[#FF9933]/10 rounded-xl px-8 py-4 font-semibold transition-all">
+            Become a runner
           </Link>
         </div>
       </section>

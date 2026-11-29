@@ -41,6 +41,7 @@ export default function SaathiPage() {
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [showPast, setShowPast] = useState(false);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -88,6 +89,15 @@ export default function SaathiPage() {
   const [prepaid, setPrepaid] = useState(false);
   /* What this errand is probably worth, recomputed as the inputs that decide it change. */
   const [feeHint, setFeeHint] = useState<FeeSuggestion | null>(null);
+
+  /* Deep links from the home page: ?new=1 opens the form, &title= fills the first line. Read from
+     location rather than useSearchParams, same as AuthGate. */
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('new') === '1') setShowForm(true);
+    const t = q.get('title');
+    if (t) setTitle(t.slice(0, 120));
+  }, []);
 
   const load = useCallback(async () => {
     const [rows, rid, pay] = await Promise.all([
@@ -473,7 +483,14 @@ export default function SaathiPage() {
 
         <section>
           <h2 className="text-lg font-bold text-white mb-4">Your errands</h2>
-          {errands.length === 0 ? (
+          {(() => {
+            /* In-flight first; finished ones fold away so a long history doesn't bury the errand
+               that needs you now. */
+            const DONE = ['settled', 'cancelled', 'expired'];
+            const active = errands.filter((e) => !DONE.includes(e.status));
+            const past = errands.filter((e) => DONE.includes(e.status));
+            const shown = showPast ? [...active, ...past] : active;
+            return errands.length === 0 ? (
             <div className="rounded-2xl border border-[#2a2a2a] bg-[#161616] p-10 text-center">
               <Footprints className="w-10 h-10 text-gray-700 mx-auto mb-3" />
               <p className="text-gray-400 mb-1">No errands yet.</p>
@@ -481,7 +498,10 @@ export default function SaathiPage() {
             </div>
           ) : (
             <div className="space-y-3">
-              {errands.map((e) => {
+              {active.length === 0 && !showPast && (
+                <p className="text-sm text-gray-500">Nothing in progress right now.</p>
+              )}
+              {shown.map((e) => {
                 const s = ERRAND_STATUS[e.status];
                 return (
                   <Link
@@ -516,8 +536,17 @@ export default function SaathiPage() {
                   </Link>
                 );
               })}
+              {past.length > 0 && (
+                <button
+                  type="button" onClick={() => setShowPast((v) => !v)}
+                  className="w-full rounded-xl border border-dashed border-[#2a2a2a] py-3 text-sm text-gray-400 hover:text-white hover:border-[#FF9933]/40 transition-colors"
+                >
+                  {showPast ? 'Hide past errands' : `Show past errands (${past.length})`}
+                </button>
+              )}
             </div>
-          )}
+          );
+          })()}
         </section>
 
         {/* Honest signposting: the thing that makes Saathi cheap is the thing a customer should be

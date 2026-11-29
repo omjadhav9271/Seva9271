@@ -20,6 +20,8 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { SAATHI_ONLY } from '@/lib/surface';
+import SaathiHome from '@/components/saathi-home';
 import { fetchCityAnchors, formatDistance, type CityAnchor } from '@/lib/matching';
 import { statusConfig } from '@/lib/bookings';
 import {
@@ -123,7 +125,13 @@ function BookingRow({ b }: { b: HomeBooking }) {
   );
 }
 
+/* While Saathi is the only live service the home page is the errand home (components/saathi-home).
+   The marketplace home below is kept intact for when more services open. */
 export default function Home() {
+  return SAATHI_ONLY ? <SaathiHome /> : <MarketplaceHome />;
+}
+
+function MarketplaceHome() {
   const { user, profile } = useAuth();
   const router = useRouter();
 

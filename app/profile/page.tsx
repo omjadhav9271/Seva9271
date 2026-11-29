@@ -7,9 +7,10 @@ import { useAuth } from '@/lib/auth-context';
 import { supabase, type ReputationSnapshot } from '@/lib/supabase';
 import { toast } from 'sonner';
 import Link from 'next/link';
+import { SAATHI_ONLY } from '@/lib/surface';
 
 export default function ProfilePage() {
-  const { user, profile, refreshProfile, loading: authLoading } = useAuth();
+  const { user, profile, isProvider, refreshProfile, loading: authLoading } = useAuth();
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -294,12 +295,20 @@ export default function ProfilePage() {
         </div>
 
         {/* Quick Links */}
-        <div className="grid sm:grid-cols-3 gap-4">
-          {[
-            { href: '/bookings', icon: Award, label: 'My Bookings', desc: 'View all your bookings', color: '#FF9933' },
-            { href: '/wallet', icon: Wallet, label: 'Seva Wallet', desc: `₹${(profile?.wallet_balance ?? 0).toLocaleString('en-IN')} balance`, color: '#138808' },
-            { href: '/become-provider', icon: Shield, label: 'Become Provider', desc: 'Earn by providing services', color: '#054187' },
-          ].map((item) => (
+        <div className={`grid ${SAATHI_ONLY ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-4`}>
+          {(SAATHI_ONLY
+            ? [
+                { href: '/services/saathi', icon: Award, label: 'My errands', desc: 'Post one, or see the ones in progress', color: '#FF9933' },
+                isProvider
+                  ? { href: '/services/saathi/runner', icon: Shield, label: 'Run errands', desc: 'Errands waiting near you', color: '#054187' }
+                  : { href: '/become-provider', icon: Shield, label: 'Become a runner', desc: 'Earn by running errands nearby', color: '#054187' },
+              ]
+            : [
+                { href: '/bookings', icon: Award, label: 'My Bookings', desc: 'View all your bookings', color: '#FF9933' },
+                { href: '/wallet', icon: Wallet, label: 'Seva Wallet', desc: `₹${(profile?.wallet_balance ?? 0).toLocaleString('en-IN')} balance`, color: '#138808' },
+                { href: '/become-provider', icon: Shield, label: 'Become Provider', desc: 'Earn by providing services', color: '#054187' },
+              ]
+          ).map((item) => (
             <Link
               key={item.href}
               href={item.href}

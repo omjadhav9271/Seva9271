@@ -5,11 +5,12 @@ import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import {
   Bell, Wallet, Menu, X, LogOut, User, BookOpen,
-  Heart, Settings, HelpCircle, ArrowUpRight, ArrowDownLeft, TrendingUp,
+  HelpCircle, ArrowUpRight, ArrowDownLeft, TrendingUp,
   CheckCircle, Info, AlertTriangle, AlertCircle, ShieldCheck, type LucideIcon
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { supabase, type Notification } from '@/lib/supabase';
+import { SAATHI_ONLY } from '@/lib/surface';
 
 /* Two entries, each answering a question the other cannot.
    Services = "what can I get" (the 25-category directory); Providers = "who is near me" (the
@@ -21,15 +22,17 @@ import { supabase, type Notification } from '@/lib/supabase';
      destination twice in one viewport.
    · "Become a Provider" — moved to `customerLinks` below, because inviting someone who already
      runs an approved provider profile to become a provider is a control that cannot do anything. */
-const navLinks = [
-  { href: '/services', label: 'Services' },
-  { href: '/providers', label: 'Providers' },
-];
+const navLinks = SAATHI_ONLY
+  ? [{ href: '/services/saathi', label: 'My errands' }]
+  : [
+      { href: '/services', label: 'Services' },
+      { href: '/providers', label: 'Providers' },
+    ];
 
 // Shown only to accounts that do NOT already own a provider profile. See `isProvider` in
 // auth-context: profiles.role does not track this — an approved provider still reads 'customer'.
 const customerLinks = [
-  { href: '/become-provider', label: 'Become a Provider' },
+  { href: '/become-provider', label: SAATHI_ONLY ? 'Become a runner' : 'Become a Provider' },
 ];
 
 /* A provider's own working surface. Saathi's runner feed had NO route into it from anywhere in the
@@ -49,6 +52,7 @@ const providerLinks = [
 // account does not have. Give them the three surfaces they actually work in.
 const adminLinks = [
   { href: '/admin', label: 'Admin' },
+  { href: '/admin/errands', label: 'Errands' },
   { href: '/admin/disputes', label: 'Disputes' },
   { href: '/admin/providers', label: 'Providers' },
   { href: '/admin/categories', label: 'Categories' },
@@ -278,7 +282,7 @@ export default function Navbar() {
                     {/* Wallet Button + Dropdown — customers and providers only. An admin holds no
                         balance and cannot top up or withdraw, so the control is hidden rather than
                         shown reading ₹0. */}
-                    {!isAdmin && (
+                    {!isAdmin && !SAATHI_ONLY && (
                     <div className="relative" ref={walletRef}>
                       <button
                         onClick={() => { setWalletOpen(!walletOpen); setNotificationsOpen(false); setUserMenuOpen(false); }}
@@ -442,20 +446,12 @@ export default function Navbar() {
                                 <ShieldCheck className="w-4 h-4 text-gray-500" /> Admin console
                               </Link>
                             ) : (
-                              <>
-                                <Link href="/bookings" onClick={closeAll} className="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-300 hover:bg-[#252525] hover:text-white transition-colors">
-                                  <BookOpen className="w-4 h-4 text-gray-500" /> My Bookings
-                                </Link>
-                                <Link href="/profile" onClick={closeAll} className="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-300 hover:bg-[#252525] hover:text-white transition-colors">
-                                  <Heart className="w-4 h-4 text-gray-500" /> Favorites
-                                </Link>
-                              </>
+                              <Link href={SAATHI_ONLY ? '/services/saathi' : '/bookings'} onClick={closeAll} className="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-300 hover:bg-[#252525] hover:text-white transition-colors">
+                                <BookOpen className="w-4 h-4 text-gray-500" /> {SAATHI_ONLY ? 'My errands' : 'My Bookings'}
+                              </Link>
                             )}
-                            <Link href="/profile" onClick={closeAll} className="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-300 hover:bg-[#252525] hover:text-white transition-colors">
-                              <Settings className="w-4 h-4 text-gray-500" /> Settings
-                            </Link>
                             <Link href="/how-it-works" onClick={closeAll} className="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-300 hover:bg-[#252525] hover:text-white transition-colors">
-                              <HelpCircle className="w-4 h-4 text-gray-500" /> Help & Support
+                              <HelpCircle className="w-4 h-4 text-gray-500" /> How Seva works
                             </Link>
                           </div>
                           <div className="border-t border-[#2a2a2a] py-1.5">
@@ -527,8 +523,12 @@ export default function Navbar() {
                 {/* Mirrors the desktop menu — an admin gets neither bookings nor a wallet. */}
                 {!isAdmin && (
                   <>
-                    <Link href="/bookings" className="block px-4 py-3 rounded-lg text-sm text-gray-300 hover:bg-[#1e1e1e] hover:text-white">My Bookings</Link>
-                    <Link href="/wallet" className="block px-4 py-3 rounded-lg text-sm text-gray-300 hover:bg-[#1e1e1e] hover:text-white">Wallet</Link>
+                    {!SAATHI_ONLY && (
+                      <>
+                        <Link href="/bookings" className="block px-4 py-3 rounded-lg text-sm text-gray-300 hover:bg-[#1e1e1e] hover:text-white">My Bookings</Link>
+                        <Link href="/wallet" className="block px-4 py-3 rounded-lg text-sm text-gray-300 hover:bg-[#1e1e1e] hover:text-white">Wallet</Link>
+                      </>
+                    )}
                   </>
                 )}
                 <button onClick={handleSignOut} className="block w-full text-left px-4 py-3 rounded-lg text-sm text-red-400 hover:bg-red-900/20">Sign out</button>

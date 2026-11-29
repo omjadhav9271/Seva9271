@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { MapPin, Phone, Mail } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { fetchLiveCategories, categoryHref, type CategoryRow } from '@/lib/categories';
+import { SAATHI_ONLY } from '@/lib/surface';
 
 /* The services column is READ FROM THE DB, not written here (20260905120000).
    It used to be five hardcoded entries — Electrician, Plumbing, Home Cleaning, Tiffin, Tutoring —
@@ -33,21 +34,19 @@ import { fetchLiveCategories, categoryHref, type CategoryRow } from '@/lib/categ
 
 // 'Become a Provider' is split out rather than filtered by label — a string comparison against
 // display copy silently stops working the day someone rewords the link.
+/* Unbuilt pages (About, Careers, Press, Help Center) are left out rather than shown with a
+   "Soon" chip: a list of things that don't exist yet tells a new user nothing useful. */
 const company: FooterLink[] = [
-  { label: 'About Us', soon: true },
   { label: 'How It Works', href: '/how-it-works' },
   /* A real destination, so it belongs here rather than under a "Soon" chip — and `public` because
      /trust is on AuthGate's list, so unlike every other link in this footer it still WORKS with no
      session. That flag is why it survives the signed-out filter below. */
   { label: 'How Trust Works', href: '/trust', public: true },
-  { label: 'Careers', soon: true },
-  { label: 'Press & Media', soon: true },
 ];
 
-const becomeProvider: FooterLink = { label: 'Become a Provider', href: '/become-provider' };
+const becomeProvider: FooterLink = { label: SAATHI_ONLY ? 'Become a runner' : 'Become a Provider', href: '/become-provider' };
 
 const support: FooterLink[] = [
-  { label: 'Help Center', soon: true },
   /* `public: true` matters as much as the href — these have to be readable WITHOUT an account.
      A terms page behind a login is a terms page nobody agreed to, and an app-store or
      payment-partner reviewer will not have credentials. Mirrored in components/auth-gate.tsx. */
@@ -120,7 +119,9 @@ export default function Footer() {
               <span className="text-2xl">🙏</span>
             </Link>
             <p className="text-blue-200/70 text-sm leading-relaxed mb-5">
-              Connecting you with verified service providers across India. From home services to professional help, we've got you covered.
+              {SAATHI_ONLY
+                ? 'Send a trusted person nearby to fetch, queue, pay or drop off for you. You pay them directly by UPI.'
+                : 'Trusted local people for the jobs you need done, each with a reputation you can check.'}
             </p>
             {/* "Based in" is doing real work. An unlabelled pin reading "Bengaluru, Karnataka,
                 India" is ambiguous about WHOSE location it is — a visitor in Pune reasonably reads

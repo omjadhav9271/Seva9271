@@ -30,6 +30,7 @@ import type {
 } from '@/lib/supabase';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
+import { SAATHI_ONLY } from '@/lib/surface';
 
 type CategoryRow = { id: string; name: string; slug: string };
 
@@ -325,9 +326,11 @@ export default function BecomeProviderPage() {
                 <Link href="/services/saathi/runner" className="saffron-btn px-6 py-3 rounded-xl font-semibold text-sm">
                   Find errands near me
                 </Link>
-                <Link href={`/providers/${application.id}`} className="px-6 py-3 rounded-xl border border-[#2a2a2a] text-sm text-gray-300 hover:text-white transition-colors">
-                  View my public profile
-                </Link>
+                {!SAATHI_ONLY && (
+                  <Link href={`/providers/${application.id}`} className="px-6 py-3 rounded-xl border border-[#2a2a2a] text-sm text-gray-300 hover:text-white transition-colors">
+                    View my public profile
+                  </Link>
+                )}
               </>
             ) : (
               <>

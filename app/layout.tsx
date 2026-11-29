@@ -10,17 +10,12 @@ import { Toaster } from 'sonner';
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 
 export const metadata: Metadata = {
-  title: 'Seva - Trusted Service Providers at Your Doorstep',
-  description: "India's #1 service marketplace. Connect with verified electricians, plumbers, home cooks, caretakers, and more at your doorstep.",
-  keywords: 'home services, electrician, plumber, cook, tiffin, caretaker, India, marketplace',
+  title: 'Seva — errands done by trusted people nearby',
+  description: 'Post an errand and a verified runner near you picks it up: parcels, medicines, bills, queues, drop-offs. You pay them directly by UPI.',
+  keywords: 'errand runner, local help, parcel pickup, medicine pickup, bill payment, queue, India',
   openGraph: {
-    title: 'Seva - Trusted Service Providers',
-    description: "India's #1 service marketplace",
-    images: [{ url: 'https://bolt.new/static/og_default.png' }],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    images: [{ url: 'https://bolt.new/static/og_default.png' }],
+    title: 'Seva — errands done by trusted people nearby',
+    description: 'Post an errand; a verified runner nearby picks it up. Pay them directly by UPI.',
   },
 };
 

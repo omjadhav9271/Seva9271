@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { isHiddenRoute, SAATHI_HOME } from '@/lib/surface';
 
 /* The whole site sits behind a session. Everything not listed here redirects to sign-in, so the
    list is the ONLY way in — a new page is gated the moment it exists, rather than gated when
@@ -44,10 +45,16 @@ const isPublic = (pathname: string) =>
   PUBLIC_ROUTES.some((route) => pathname === route || pathname.startsWith(route + '/'));
 
 export default function AuthGate({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, profile, loading } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const open = isPublic(pathname);
+  // Marketplace pages hidden while only Saathi is live (lib/surface.ts). Admins still see them.
+  const hidden = !!user && profile?.role !== 'admin' && isHiddenRoute(pathname);
+
+  useEffect(() => {
+    if (hidden && !loading) router.replace(SAATHI_HOME);
+  }, [hidden, loading, router]);
 
   useEffect(() => {
     if (loading || open || user) return;
@@ -73,6 +80,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
   if (!user) return null; // the redirect above is in flight
+  if (hidden) return null;  // on its way to the errand page
 
   return <>{children}</>;
 }
